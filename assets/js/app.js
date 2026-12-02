@@ -325,6 +325,229 @@ const AutoDismissFlash = {
   }
 }
 
+/**
+ * ScheduleShare — "Compartir / Descargar horario" button on /admin/horarios.
+ *
+ * Draws the week grid on a <canvas> (designed to be read inside WhatsApp)
+ * from the JSON in data-schedule. The PNG is prepared ahead of time, on
+ * mount and whenever the schedule changes, because iOS only opens the share
+ * sheet when navigator.share() runs directly inside the tap.
+ *
+ * Phones that can share image files get "Compartir horario" (share sheet →
+ * WhatsApp, or "Guardar imagen"); everything else gets "Descargar horario".
+ */
+const SCHEDULE_COLORS = {
+  // cafe-light theme converted to hex (canvas can't rely on oklch()).
+  page: "#fbf4ea", head: "#f1e6d8", line: "#e3d5c4", ink: "#1f0b02",
+  primary: "#723c23", cream: "#fbf4ea", label: "rgba(211, 141, 56, 0.22)",
+}
+
+function drawSchedule({days, updated, rows}) {
+  const C = SCHEDULE_COLORS
+  const font = getComputedStyle(document.body).fontFamily
+  const W = 760, PAD = 20, NAME_W = 132, BAND_H = 92, HEAD_H = 40, ROW_H = 50
+  const colW = (W - PAD * 2 - NAME_W) / days.length
+  const tableH = HEAD_H + rows.length * ROW_H
+  const H = BAND_H + PAD + tableH + 52
+  const scale = 2
+
+  const canvas = document.createElement("canvas")
+  canvas.width = W * scale
+  canvas.height = H * scale
+  const ctx = canvas.getContext("2d")
+  ctx.scale(scale, scale)
+  ctx.textBaseline = "middle"
+
+  const setFont = (weight, size) => { ctx.font = `${weight} ${size}px ${font}` }
+  const fit = (text, maxW) => {
+    if (ctx.measureText(text).width <= maxW) return text
+    let t = text
+    while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1)
+    return t.trimEnd() + "…"
+  }
+
+  // Page + header band
+  ctx.fillStyle = C.page
+  ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = C.primary
+  ctx.fillRect(0, 0, W, BAND_H)
+  ctx.fillStyle = C.cream
+  setFont(700, 30)
+  ctx.fillText("Horarios", PAD, 38)
+  setFont(500, 14)
+  ctx.globalAlpha = 0.85
+  ctx.fillText(["Café Raíces y Cultura", updated].filter(Boolean).join("  ·  "), PAD, 68)
+  ctx.globalAlpha = 1
+
+  // Table frame
+  const top = BAND_H + PAD
+  const left = PAD, right = W - PAD
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(left, top, right - left, tableH, 12)
+  ctx.clip()
+  ctx.fillStyle = "#fffaf3"
+  ctx.fillRect(left, top, right - left, tableH)
+  ctx.fillStyle = C.head
+  ctx.fillRect(left, top, right - left, HEAD_H)
+
+  // Day headers
+  ctx.textAlign = "center"
+  ctx.fillStyle = C.ink
+  setFont(700, 15)
+  days.forEach((d, i) => ctx.fillText(d, left + NAME_W + colW * (i + 0.5), top + HEAD_H / 2))
+
+  // Rows
+  rows.forEach((row, r) => {
+    const y = top + HEAD_H + r * ROW_H
+    const mid = y + ROW_H / 2
+
+    ctx.textAlign = "left"
+    ctx.fillStyle = C.ink
+    setFont(700, 16)
+    ctx.fillText(fit(row.name, NAME_W - 24), left + 14, mid)
+
+    row.cells.forEach((cell, i) => {
+      const x = left + NAME_W + colW * i
+      const cx = x + colW / 2
+      ctx.textAlign = "center"
+
+      if (!cell) {
+        ctx.fillStyle = C.ink
+        ctx.globalAlpha = 0.45
+        setFont(500, 15)
+        ctx.fillText("Off", cx, mid)
+        ctx.globalAlpha = 1
+        return
+      }
+      if (cell.label) {
+        ctx.fillStyle = C.label
+        ctx.fillRect(x, y, colW, ROW_H)
+      }
+      ctx.fillStyle = C.ink
+      if (cell.label && cell.hours) {
+        setFont(700, 12)
+        ctx.fillText(fit(cell.label, colW - 10), cx, mid - 10)
+        setFont(600, 15)
+        ctx.fillText(fit(cell.hours, colW - 8), cx, mid + 10)
+      } else if (cell.label) {
+        setFont(700, 14)
+        ctx.fillText(fit(cell.label, colW - 10), cx, mid)
+      } else {
+        // Long shifts ("8:30 a 2:30") shrink a little, then split in two lines.
+        let size = 16
+        setFont(600, size)
+        while (size > 13 && ctx.measureText(cell.hours).width > colW - 10) setFont(600, --size)
+        if (ctx.measureText(cell.hours).width <= colW - 10) {
+          ctx.fillText(cell.hours, cx, mid)
+        } else {
+          const [from, to] = cell.hours.split(" a ")
+          ctx.fillText(fit(`${from} a`, colW - 8), cx, mid - 9)
+          ctx.fillText(fit(to || "", colW - 8), cx, mid + 9)
+        }
+      }
+    })
+  })
+
+  // Grid lines
+  ctx.strokeStyle = C.line
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let r = 0; r <= rows.length; r++) {
+    const y = Math.round(top + HEAD_H + r * ROW_H) + 0.5
+    ctx.moveTo(left, y); ctx.lineTo(right, y)
+  }
+  for (let i = 0; i <= days.length; i++) {
+    const x = Math.round(left + NAME_W + colW * i) + 0.5
+    ctx.moveTo(x, top); ctx.lineTo(x, top + tableH)
+  }
+  ctx.stroke()
+  ctx.restore()
+  ctx.strokeStyle = C.line
+  ctx.beginPath()
+  ctx.roundRect(left + 0.5, top + 0.5, right - left - 1, tableH - 1, 12)
+  ctx.stroke()
+
+  // Footer
+  ctx.textAlign = "left"
+  ctx.fillStyle = C.ink
+  ctx.globalAlpha = 0.65
+  setFont(500, 13)
+  ctx.fillText("Consulta tu horario en la app, en «Mi horario».", PAD, top + tableH + 26)
+  ctx.globalAlpha = 1
+
+  return canvas
+}
+
+const ScheduleShare = {
+  mounted() {
+    const probe = new File([new Blob()], "x.png", {type: "image/png"})
+    this.canShare = !!(navigator.canShare && navigator.canShare({files: [probe]}))
+    this.el.querySelector('[data-mode="share"]').classList.toggle("hidden", !this.canShare)
+    this.el.querySelector('[data-mode="share"]').classList.toggle("inline-flex", this.canShare)
+    this.el.querySelector('[data-mode="download"]').classList.toggle("hidden", this.canShare)
+    this.el.querySelector('[data-mode="download"]').classList.toggle("inline-flex", !this.canShare)
+
+    this.el.addEventListener("click", () => this.share())
+    this.prepare()
+  },
+  updated() { this.prepare() },
+  async prepare() {
+    const data = JSON.parse(this.el.dataset.schedule)
+    const token = (this._token = {})
+    this.file = null
+    if (!data.rows.length) return
+    await document.fonts.ready
+    drawSchedule(data).toBlob((blob) => {
+      if (this._token !== token || !blob) return
+      this.file = new File([blob], "horarios-crc.png", {type: "image/png"})
+    }, "image/png")
+  },
+  share() {
+    if (!this.file) return
+    if (this.canShare) {
+      navigator.share({files: [this.file], title: "Horarios CRC"}).catch((err) => {
+        if (err.name !== "AbortError") this.download()
+      })
+    } else {
+      this.download()
+    }
+  },
+  download() {
+    const url = URL.createObjectURL(this.file)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = this.file.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    this.pushEvent("schedule_downloaded", {})
+  }
+}
+
+/**
+ * ShiftCellInput — the text box of the admin schedule grid (/admin/horarios).
+ * After saving a cell the server moves the editor to the next day and pushes
+ * that day's text here, so the SAME input is reused: on phones the keyboard
+ * stays open and the admin can fill a whole row like a spreadsheet.
+ * Escape closes the editor.
+ */
+const ShiftCellInput = {
+  mounted() {
+    this.el.focus()
+    this.el.select()
+    this.handleEvent("shift-cell:set", ({value}) => {
+      this.el.value = value
+      this.el.focus()
+      this.el.select()
+    })
+    this.el.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.pushEvent("close_cell", {})
+    })
+  }
+}
+
 // ---------------------------------------------------------------------------
 // LiveSocket setup
 // ---------------------------------------------------------------------------
@@ -340,6 +563,8 @@ const liveSocket = new LiveSocket("/live", Socket, {
     DismissableTip,
     FloorMapEditor,
     GeolocationClockIn,
+    ScheduleShare,
+    ShiftCellInput,
     SoundNotifier,
   },
 })

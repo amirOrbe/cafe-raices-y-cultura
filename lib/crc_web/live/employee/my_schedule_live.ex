@@ -247,7 +247,16 @@ defmodule CRCWeb.Employee.MyScheduleLive do
                   {date.day}
                 </span>
                 <%= if schedule do %>
-                  <span class="text-xs text-base-content/70 mt-1 leading-tight">
+                  <span
+                    :if={schedule.label}
+                    class="text-[11px] font-semibold text-base-content/80 mt-1 leading-tight w-full truncate"
+                  >
+                    {schedule.label}
+                  </span>
+                  <span
+                    :if={schedule.start_time}
+                    class="text-xs text-base-content/70 mt-1 leading-tight"
+                  >
                     {format_time(schedule.start_time)}<br />{format_time(schedule.end_time)}
                   </span>
                 <% else %>

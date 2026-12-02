@@ -48,10 +48,11 @@ defmodule CRC.HRTest do
   describe "WorkSchedule.changeset/2" do
     test "GIVEN valid attrs WHEN building changeset THEN it is valid" do
       user = insert_user()
+      {:ok, member} = HR.add_user_to_schedule(user.id)
 
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
-          user_id: user.id,
+          member_id: member.id,
           day_of_week: 1,
           start_time: ~T[08:00:00],
           end_time: ~T[16:00:00]
@@ -60,7 +61,7 @@ defmodule CRC.HRTest do
       assert cs.valid?
     end
 
-    test "GIVEN missing user_id WHEN building changeset THEN invalid" do
+    test "GIVEN missing member_id WHEN building changeset THEN invalid" do
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
           day_of_week: 1,
@@ -69,15 +70,13 @@ defmodule CRC.HRTest do
         })
 
       refute cs.valid?
-      assert cs.errors[:user_id]
+      assert cs.errors[:member_id]
     end
 
     test "GIVEN invalid day_of_week (0) WHEN building changeset THEN invalid" do
-      user = insert_user()
-
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
-          user_id: user.id,
+          member_id: 1,
           day_of_week: 0,
           start_time: ~T[08:00:00],
           end_time: ~T[16:00:00]
@@ -88,11 +87,9 @@ defmodule CRC.HRTest do
     end
 
     test "GIVEN invalid day_of_week (8) WHEN building changeset THEN invalid" do
-      user = insert_user()
-
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
-          user_id: user.id,
+          member_id: 1,
           day_of_week: 8,
           start_time: ~T[08:00:00],
           end_time: ~T[16:00:00]
@@ -103,11 +100,9 @@ defmodule CRC.HRTest do
     end
 
     test "GIVEN end_time before start_time WHEN building changeset THEN invalid" do
-      user = insert_user()
-
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
-          user_id: user.id,
+          member_id: 1,
           day_of_week: 2,
           start_time: ~T[16:00:00],
           end_time: ~T[08:00:00]
@@ -118,11 +113,9 @@ defmodule CRC.HRTest do
     end
 
     test "GIVEN end_time equal to start_time WHEN building changeset THEN invalid" do
-      user = insert_user()
-
       cs =
         WorkSchedule.changeset(%WorkSchedule{}, %{
-          user_id: user.id,
+          member_id: 1,
           day_of_week: 3,
           start_time: ~T[10:00:00],
           end_time: ~T[10:00:00]
@@ -278,6 +271,87 @@ defmodule CRC.HRTest do
 
       {:ok, schedules} = HR.set_work_schedules(user.id, [])
       assert schedules == []
+    end
+
+    test "GIVEN an end before start WHEN setting schedules THEN returns error and keeps old ones" do
+      user = insert_user()
+
+      HR.set_work_schedules(user.id, [
+        %{day_of_week: 1, start_time: ~T[08:00:00], end_time: ~T[16:00:00]}
+      ])
+
+      assert {:error, %Ecto.Changeset{}} =
+               HR.set_work_schedules(user.id, [
+                 %{day_of_week: 2, start_time: ~T[16:00:00], end_time: ~T[08:00:00]}
+               ])
+
+      assert [%{day_of_week: 1}] = HR.list_work_schedules(user.id)
+    end
+  end
+
+  describe "put_day_schedule/3" do
+    test "GIVEN shorthand text THEN creates, updates and clears one day" do
+      user = insert_user()
+      {:ok, member} = HR.add_user_to_schedule(user.id)
+
+      assert {:ok, %{start_time: ~T[17:00:00]}} = HR.put_day_schedule(member.id, 1, "5 a 9")
+
+      assert {:ok, %{label: "Apoyo", start_time: nil}} =
+               HR.put_day_schedule(member.id, 1, "Apoyo")
+
+      assert [_one] = HR.list_work_schedules(user.id)
+      assert {:ok, nil} = HR.put_day_schedule(member.id, 1, "Off")
+      assert HR.list_work_schedules(user.id) == []
+    end
+
+    test "GIVEN unreadable text THEN returns a Spanish message" do
+      {:ok, member} = HR.add_guest_to_schedule("Junior")
+      assert {:error, message} = HR.put_day_schedule(member.id, 1, "a las 5")
+      assert message =~ "5 a 9"
+    end
+
+    test "GIVEN a label-only day WHEN clocking in THEN it never counts as late" do
+      user = insert_user()
+      {:ok, member} = HR.add_user_to_schedule(user.id)
+      today = DateTime.utc_now() |> DateTime.add(-6 * 3600) |> DateTime.to_date()
+      HR.put_day_schedule(member.id, Date.day_of_week(today), "Apoyo")
+
+      record = HR.get_or_create_today_record(user)
+      assert record.scheduled_start == nil
+    end
+  end
+
+  describe "schedule roster" do
+    test "add_user_to_schedule/1 is idempotent" do
+      user = insert_user()
+      {:ok, a} = HR.add_user_to_schedule(user.id)
+      {:ok, b} = HR.add_user_to_schedule(user.id)
+      assert a.id == b.id
+    end
+
+    test "add_guest_to_schedule/1 needs a name and creates no account" do
+      assert {:error, _} = HR.add_guest_to_schedule("   ")
+      assert {:ok, %{user_id: nil, name: "Ere"}} = HR.add_guest_to_schedule("  Ere ")
+    end
+
+    test "list_schedule_members/0 sorts by name ignoring accents and hides inactive accounts" do
+      HR.add_guest_to_schedule("Bruno")
+      HR.add_guest_to_schedule("Álvaro")
+      inactive = insert_user()
+      HR.add_user_to_schedule(inactive.id)
+      inactive |> Ecto.Changeset.change(is_active: false) |> CRC.Repo.update!()
+
+      names = HR.list_schedule_members() |> Enum.map(&CRC.HR.ScheduleMember.display_name/1)
+      assert names == ["Álvaro", "Bruno"]
+    end
+
+    test "remove_schedule_member/1 deletes the member's shifts" do
+      user = insert_user()
+      {:ok, member} = HR.add_user_to_schedule(user.id)
+      HR.put_day_schedule(member.id, 1, "9 a 5")
+
+      :ok = HR.remove_schedule_member(member.id)
+      assert HR.list_work_schedules(user.id) == []
     end
   end
 

@@ -20,7 +20,7 @@ defmodule CRC.HR do
   import Ecto.Query, warn: false
 
   alias CRC.Repo
-  alias CRC.HR.{WorkSchedule, AttendanceRecord}
+  alias CRC.HR.{WorkSchedule, AttendanceRecord, ScheduleMember, ShiftText}
   alias CRC.Accounts.User
 
   # ---------------------------------------------------------------------------
@@ -50,31 +50,49 @@ defmodule CRC.HR do
   # Work Schedules — public API
   # ---------------------------------------------------------------------------
 
+  # A user's shifts, through their schedule-grid membership.
+  defp user_schedules_query(user_id) do
+    from s in WorkSchedule,
+      join: m in assoc(s, :member),
+      where: m.user_id == ^user_id
+  end
+
   @doc "Returns all work-schedule entries for a user, ordered Mon→Sun."
   @spec list_work_schedules(integer()) :: [WorkSchedule.t()]
   def list_work_schedules(user_id) do
-    WorkSchedule
-    |> where([s], s.user_id == ^user_id)
+    user_id
+    |> user_schedules_query()
     |> order_by([s], s.day_of_week)
     |> Repo.all()
   end
 
   @doc """
-  Atomically replaces all work-schedule entries for a user.
+  Atomically replaces all work-schedule entries for a user, adding them to
+  the schedule grid if they weren't on it.
 
-  `entries` is a list of maps with keys `:day_of_week`, `:start_time`, `:end_time`.
-  Passing an empty list clears the schedule entirely.
+  `entries` is a list of maps with keys `:day_of_week` and `:start_time` /
+  `:end_time` and/or `:label`. Passing an empty list clears the schedule.
   """
   @spec set_work_schedules(integer(), [map()]) ::
           {:ok, [WorkSchedule.t()]} | {:error, Ecto.Changeset.t()}
   def set_work_schedules(user_id, entries) do
     Repo.transaction(fn ->
-      Repo.delete_all(from(s in WorkSchedule, where: s.user_id == ^user_id))
+      member =
+        case add_user_to_schedule(user_id) do
+          {:ok, member} -> member
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+
+      Repo.delete_all(from(s in WorkSchedule, where: s.member_id == ^member.id))
 
       Enum.each(entries, fn entry ->
         %WorkSchedule{}
-        |> WorkSchedule.changeset(Map.put(entry, :user_id, user_id))
-        |> Repo.insert!()
+        |> WorkSchedule.changeset(Map.put(entry, :member_id, member.id))
+        |> Repo.insert()
+        |> case do
+          {:ok, _} -> :ok
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
       end)
 
       list_work_schedules(user_id)
@@ -84,10 +102,115 @@ defmodule CRC.HR do
   @doc "Returns the work schedule for a specific day, or nil if the user is off."
   @spec get_schedule_for_day(integer(), 1..7) :: WorkSchedule.t() | nil
   def get_schedule_for_day(user_id, day_of_week) do
-    WorkSchedule
-    |> where([s], s.user_id == ^user_id and s.day_of_week == ^day_of_week)
+    user_id
+    |> user_schedules_query()
+    |> where([s], s.day_of_week == ^day_of_week)
     |> Repo.one()
   end
+
+  # ---------------------------------------------------------------------------
+  # Schedule grid — roster
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  People on the schedule grid, with `:user` preloaded, sorted by name.
+  Members linked to a deactivated account are left out.
+  """
+  @spec list_schedule_members() :: [ScheduleMember.t()]
+  def list_schedule_members do
+    ScheduleMember
+    |> join(:left, [m], u in assoc(m, :user))
+    |> where([m, u], is_nil(m.user_id) or u.is_active == true)
+    |> preload([m, u], user: u)
+    |> Repo.all()
+    |> Enum.sort_by(&(&1 |> ScheduleMember.display_name() |> sort_key()))
+  end
+
+  defp sort_key(name) do
+    name
+    |> String.normalize(:nfd)
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.downcase()
+  end
+
+  @doc "Adds an app user to the grid. Idempotent: returns the existing member."
+  @spec add_user_to_schedule(integer()) ::
+          {:ok, ScheduleMember.t()} | {:error, Ecto.Changeset.t()}
+  def add_user_to_schedule(user_id) do
+    case Repo.get_by(ScheduleMember, user_id: user_id) do
+      nil ->
+        %ScheduleMember{}
+        |> ScheduleMember.user_changeset(%{user_id: user_id})
+        |> Repo.insert()
+
+      member ->
+        {:ok, member}
+    end
+  end
+
+  @doc "Adds a name-only person (no app account) to the grid."
+  @spec add_guest_to_schedule(String.t()) ::
+          {:ok, ScheduleMember.t()} | {:error, Ecto.Changeset.t()}
+  def add_guest_to_schedule(name) do
+    %ScheduleMember{}
+    |> ScheduleMember.guest_changeset(%{name: name})
+    |> Repo.insert()
+  end
+
+  @doc "Removes a person from the grid, along with their shifts. Their account, if any, is untouched."
+  @spec remove_schedule_member(integer()) :: :ok
+  def remove_schedule_member(member_id) do
+    Repo.delete_all(from(m in ScheduleMember, where: m.id == ^member_id))
+    :ok
+  end
+
+  @doc """
+  Every shift of the given members, keyed by `{member_id, day_of_week}` —
+  the shape the admin schedule grid reads.
+  """
+  @spec work_schedule_grid([integer()]) :: %{{integer(), 1..7} => WorkSchedule.t()}
+  def work_schedule_grid(member_ids) do
+    WorkSchedule
+    |> where([s], s.member_id in ^member_ids)
+    |> Repo.all()
+    |> Map.new(&{{&1.member_id, &1.day_of_week}, &1})
+  end
+
+  @doc """
+  Sets one day of a member's schedule from the grid's shorthand text
+  (`"5 a 9"`, `"Apoyo"`, `"Caffenol 9 a 1"`, `"Off"`). See `CRC.HR.ShiftText`.
+
+  Returns `{:ok, schedule}`, `{:ok, nil}` when the day became a day off, or
+  `{:error, message}` with a Spanish message to show the admin.
+  """
+  @spec put_day_schedule(integer(), 1..7, String.t()) ::
+          {:ok, WorkSchedule.t() | nil} | {:error, String.t()}
+  def put_day_schedule(member_id, day_of_week, text) do
+    existing = Repo.get_by(WorkSchedule, member_id: member_id, day_of_week: day_of_week)
+
+    case ShiftText.parse(text) do
+      {:error, message} ->
+        {:error, message}
+
+      {:ok, :off} ->
+        if existing, do: Repo.delete!(existing)
+        {:ok, nil}
+
+      {:ok, attrs} ->
+        (existing || %WorkSchedule{member_id: member_id, day_of_week: day_of_week})
+        |> WorkSchedule.changeset(attrs)
+        |> Repo.insert_or_update()
+        |> case do
+          {:ok, schedule} -> {:ok, schedule}
+          {:error, changeset} -> {:error, first_error(changeset)}
+        end
+    end
+  end
+
+  defp first_error(%Ecto.Changeset{errors: [{_field, {message, _}} | _]}),
+    do: String.capitalize(message) <> "."
+
+  defp first_error(_), do: "No se pudo guardar."
 
   # ---------------------------------------------------------------------------
   # Attendance — public API

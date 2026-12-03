@@ -25,6 +25,9 @@ defmodule CRC.Orders.OrderItem do
     # When this item belongs to a package combo, the package price share (overrides menu_item.price for total)
     field :unit_price, :decimal
 
+    # Percentage (0–100) taken off just this line, e.g. day-old bread sold at a markdown.
+    field :discount_percentage, :integer, default: 0
+
     belongs_to :order, Order
     belongs_to :menu_item, MenuItem
     # Nullable: set when this item was added as part of a package combo
@@ -72,6 +75,7 @@ defmodule CRC.Orders.OrderItem do
       :product_id,
       :package_id,
       :unit_price,
+      :discount_percentage,
       :portion_quantity,
       :sent_at,
       :ready_at,
@@ -85,6 +89,11 @@ defmodule CRC.Orders.OrderItem do
     |> validate_required([:quantity, :status, :order_id])
     |> validate_item_source()
     |> validate_number(:quantity, greater_than: 0)
+    |> validate_number(:discount_percentage,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 100,
+      message: "debe ser entre 0 y 100"
+    )
     |> validate_inclusion(:status, @valid_statuses)
     |> assoc_constraint(:order)
     |> assoc_constraint(:menu_item)
@@ -106,6 +115,21 @@ defmodule CRC.Orders.OrderItem do
       )
     else
       changeset
+    end
+  end
+
+  @doc """
+  Unit price of a menu-item line after its own discount (`discount_percentage`).
+  Starts from the `unit_price` override (package share) or the menu price.
+  """
+  def effective_unit_price(%__MODULE__{menu_item: %{price: menu_price}} = item) do
+    base = item.unit_price || menu_price
+    pct = item.discount_percentage || 0
+
+    if pct > 0 do
+      base |> Decimal.mult(Decimal.new(100 - pct)) |> Decimal.div(Decimal.new(100))
+    else
+      base
     end
   end
 end

@@ -292,7 +292,10 @@ defmodule CRCWeb.Waiter.HistorialLive do
                       <%= if item.menu_item && item.status not in ["cancelled", "cancelled_waste"] do %>
                         <span class="text-base-content/70 shrink-0 ml-4">
                           ${format_total(
-                            Decimal.mult(item.menu_item.price, Decimal.new(item.quantity))
+                            Decimal.mult(
+                              CRC.Orders.OrderItem.effective_unit_price(item),
+                              Decimal.new(item.quantity)
+                            )
                           )}
                         </span>
                       <% end %>

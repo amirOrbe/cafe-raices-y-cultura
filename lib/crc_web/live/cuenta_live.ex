@@ -205,7 +205,15 @@ defmodule CRCWeb.CuentaLive do
 
                   <%!-- Right: price --%>
                   <div class="text-right shrink-0">
-                    <p class="text-xs text-base-content/65">${format_price(line.unit_price)} c/u</p>
+                    <p class="text-xs text-base-content/65">
+                      ${format_price(line.unit_price)} c/u
+                      <span
+                        :if={line.discount_percentage > 0}
+                        class="badge badge-xs badge-success ml-1"
+                      >
+                        -{line.discount_percentage}%
+                      </span>
+                    </p>
                     <p class="text-sm font-bold text-base-content">${format_price(line.subtotal)}</p>
                   </div>
                 </div>
@@ -321,7 +329,7 @@ defmodule CRCWeb.CuentaLive do
         not is_nil(oi.menu_item_id) and not is_nil(oi.menu_item)
     end)
     |> Enum.map(fn oi ->
-      unit_price = oi.unit_price || oi.menu_item.price
+      unit_price = CRC.Orders.OrderItem.effective_unit_price(oi)
 
       exclusion_names =
         Enum.map(oi.exclusions, fn e -> e.product && e.product.name end) |> Enum.reject(&is_nil/1)
@@ -335,6 +343,7 @@ defmodule CRCWeb.CuentaLive do
         for_person: oi.for_person,
         notes: oi.notes,
         quantity: oi.quantity,
+        discount_percentage: oi.discount_percentage,
         unit_price: unit_price,
         subtotal: Decimal.mult(unit_price, Decimal.new(oi.quantity)),
         variants: variants,

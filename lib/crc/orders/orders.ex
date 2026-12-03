@@ -228,7 +228,7 @@ defmodule CRC.Orders do
         cond do
           # Menu item (or package item with unit_price override)
           item.menu_item_id && item.menu_item ->
-            price = item.unit_price || item.menu_item.price
+            price = OrderItem.effective_unit_price(item)
             Decimal.add(acc, Decimal.mult(price, Decimal.new(item.quantity)))
 
           # Variant selection with an extra charge
@@ -1014,6 +1014,22 @@ defmodule CRC.Orders do
 
       error ->
         error
+    end
+  end
+
+  @doc """
+  Sets a discount (0–100 %) on a single menu-item line of an open order,
+  leaving the rest of the order untouched. 0 clears it.
+  """
+  def set_item_discount(item_id, pct) when is_integer(pct) do
+    item = Repo.get!(OrderItem, item_id) |> Repo.preload(:order)
+
+    cond do
+      item.order.status == "closed" -> {:error, :order_closed}
+      item.status in ["cancelled", "cancelled_waste"] -> {:error, :item_cancelled}
+      is_nil(item.menu_item_id) -> {:error, :not_a_menu_item}
+      not is_nil(item.loyalty_redemption_id) -> {:error, :reward_line}
+      true -> update_item(item, %{discount_percentage: pct})
     end
   end
 

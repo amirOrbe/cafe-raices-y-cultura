@@ -49,6 +49,7 @@ defmodule CRCWeb.Waiter.OrderLive do
       # "Confirmar cobro" button disabled with no visible reason.
       |> assign(:discount_pct, 0)
       |> assign(:discounts, [])
+      |> assign(:discounting_item_id, nil)
       |> assign(:cancelling_item, nil)
       |> assign(:now, DateTime.utc_now())
       |> assign(:low_stock_threshold, @low_stock_threshold)
@@ -644,6 +645,47 @@ defmodule CRCWeb.Waiter.OrderLive do
       end
     else
       {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle_item_discount", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+    open = if socket.assigns.discounting_item_id == id, do: nil, else: id
+    {:noreply, assign(socket, :discounting_item_id, open)}
+  end
+
+  def handle_event("set_item_discount", %{"item_id" => id, "pct" => pct_str}, socket) do
+    pct =
+      case Integer.parse(String.trim(pct_str)) do
+        {n, ""} when n >= 0 and n <= 100 -> n
+        _ -> nil
+      end
+
+    item = Enum.find(socket.assigns.order.order_items, &(to_string(&1.id) == id))
+
+    cond do
+      is_nil(pct) ->
+        {:noreply,
+         assign(socket, :flash_msg, {:error, "El descuento debe ser un número entre 0 y 100"})}
+
+      is_nil(item) ->
+        {:noreply, assign(socket, :flash_msg, {:error, "No se encontró el artículo"})}
+
+      true ->
+        case Orders.set_item_discount(item.id, pct) do
+          {:ok, _} ->
+            msg = if pct == 0, do: "Descuento quitado", else: "Descuento del #{pct}% aplicado"
+
+            {:noreply,
+             socket
+             |> assign(:order, Orders.get_order!(socket.assigns.order.id))
+             |> assign(:discounting_item_id, nil)
+             |> assign(:flash_msg, {:success, msg})}
+
+          {:error, _} ->
+            {:noreply,
+             assign(socket, :flash_msg, {:error, "No se pudo aplicar el descuento al artículo"})}
+        end
     end
   end
 
@@ -1567,7 +1609,22 @@ defmodule CRCWeb.Waiter.OrderLive do
                                       <%= if item.loyalty_redemption_id do %>
                                         <span class="text-success font-medium">Cortesía · $0</span> ·
                                       <% else %>
-                                        ${format_price(item.unit_price || item.menu_item.price)} c/u ·
+                                        <%= if item.discount_percentage > 0 do %>
+                                          <span class="line-through text-base-content/50">
+                                            ${format_price(item.unit_price || item.menu_item.price)}
+                                          </span>
+                                          <span class="text-success font-semibold">
+                                            ${format_price(
+                                              CRC.Orders.OrderItem.effective_unit_price(item)
+                                            )} c/u
+                                          </span>
+                                          <span class="badge badge-xs badge-success">
+                                            -{item.discount_percentage}%
+                                          </span>
+                                          ·
+                                        <% else %>
+                                          ${format_price(item.unit_price || item.menu_item.price)} c/u ·
+                                        <% end %>
                                       <% end %>
                                       <span class={station_text_class(item.menu_item.destination)}>
                                         {station_label(item.menu_item.destination)}
@@ -1613,6 +1670,26 @@ defmodule CRCWeb.Waiter.OrderLive do
                                     title="Agregar extras"
                                   >
                                     <.icon name="hero-plus-circle" class="size-4" /> Extras
+                                  </button>
+                                <% end %>
+
+                                <%!-- Descuento solo a este platillo --%>
+                                <%= if not cancelled? and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) and @order.status != "closed" do %>
+                                  <button
+                                    class={[
+                                      "btn btn-sm gap-1",
+                                      if(
+                                        @discounting_item_id == item.id or
+                                          item.discount_percentage > 0,
+                                        do: "btn-success",
+                                        else: "btn-outline btn-success"
+                                      )
+                                    ]}
+                                    phx-click="toggle_item_discount"
+                                    phx-value-id={item.id}
+                                    title="Descuento solo a este platillo"
+                                  >
+                                    <.icon name="hero-receipt-percent" class="size-4" /> Desc.
                                   </button>
                                 <% end %>
 
@@ -1687,6 +1764,35 @@ defmodule CRCWeb.Waiter.OrderLive do
                                 <% end %>
                               </div>
                             </div>
+
+                            <%!-- Formulario de descuento solo a este platillo --%>
+                            <%= if @discounting_item_id == item.id do %>
+                              <form
+                                phx-submit="set_item_discount"
+                                class="mt-2 flex flex-col sm:flex-row sm:items-center gap-2"
+                              >
+                                <input type="hidden" name="item_id" value={item.id} />
+                                <label class="text-xs text-base-content/70 shrink-0">
+                                  Descuento solo a este platillo
+                                </label>
+                                <div class="flex items-center gap-2">
+                                  <input
+                                    type="number"
+                                    name="pct"
+                                    min="0"
+                                    max="100"
+                                    step="1"
+                                    inputmode="numeric"
+                                    value={item.discount_percentage}
+                                    class="input input-sm input-bordered w-24"
+                                    aria-label="Porcentaje de descuento"
+                                  />
+                                  <span class="text-sm">%</span>
+                                  <button type="submit" class="btn btn-sm btn-success">Aplicar</button>
+                                </div>
+                                <span class="text-xs text-base-content/60">0 para quitarlo</span>
+                              </form>
+                            <% end %>
 
                             <%!-- Modificadores (solo pendientes, no recompensas) --%>
                             <%= if item.status == "pending" and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) do %>
@@ -2403,7 +2509,7 @@ defmodule CRCWeb.Waiter.OrderLive do
         not is_nil(oi.menu_item_id) and not is_nil(oi.menu_item)
     end)
     |> Enum.map(fn oi ->
-      unit_price = oi.unit_price || oi.menu_item.price
+      unit_price = CRC.Orders.OrderItem.effective_unit_price(oi)
 
       %{
         name: oi.menu_item.name,

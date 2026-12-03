@@ -33,6 +33,8 @@ defmodule CRCWeb.Waiter.OrderLive do
       |> assign(:packages, packages)
       |> assign(:selected_category_id, nil)
       |> assign(:menu_tab, :menu)
+      # Phone only (< lg): which panel is on screen. Open on the comanda when it already has dishes.
+      |> assign(:mobile_view, if(dish_count(order) > 0, do: :comanda, else: :menu))
       |> assign(:menu_items, [])
       |> assign(:selected_menu_item, nil)
       |> assign(:extras, [])
@@ -648,6 +650,10 @@ defmodule CRCWeb.Waiter.OrderLive do
     end
   end
 
+  def handle_event("set_mobile_view", %{"view" => view}, socket) when view in ~w(menu comanda) do
+    {:noreply, assign(socket, :mobile_view, String.to_existing_atom(view))}
+  end
+
   def handle_event("toggle_item_discount", %{"id" => id}, socket) do
     id = String.to_integer(id)
     open = if socket.assigns.discounting_item_id == id, do: nil, else: id
@@ -1193,10 +1199,56 @@ defmodule CRCWeb.Waiter.OrderLive do
       </div>
 
       <%!-- ── Grid principal — cada columna scrollea por separado ─────────────── --%>
-      <div class="flex-1 min-h-0 max-w-6xl w-full mx-auto px-3 sm:px-4 pb-4">
-        <div class="grid grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1 gap-4 h-full min-h-0">
+      <div class="flex-1 min-h-0 max-w-6xl w-full mx-auto px-3 sm:px-4 pb-3 sm:pb-4 flex flex-col gap-3">
+        <%!-- Teléfono / tablet vertical: una sola vista a la vez --%>
+        <div
+          role="tablist"
+          class="lg:hidden shrink-0 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-base-200"
+        >
+          <button
+            role="tab"
+            aria-selected={@mobile_view == :menu}
+            class={[
+              "btn min-h-12 h-12 rounded-xl border-0 shadow-none",
+              if(@mobile_view == :menu,
+                do: "btn-primary",
+                else: "btn-ghost text-base-content/80"
+              )
+            ]}
+            phx-click="set_mobile_view"
+            phx-value-view="menu"
+          >
+            <.icon name="hero-squares-2x2" class="size-5" /> Menú
+          </button>
+          <button
+            role="tab"
+            aria-selected={@mobile_view == :comanda}
+            class={[
+              "btn min-h-12 h-12 rounded-xl border-0 shadow-none",
+              if(@mobile_view == :comanda,
+                do: "btn-primary",
+                else: "btn-ghost text-base-content/80"
+              )
+            ]}
+            phx-click="set_mobile_view"
+            phx-value-view="comanda"
+          >
+            <.icon name="hero-clipboard-document-list" class="size-5" /> Comanda
+            <span class={[
+              "badge badge-sm font-bold",
+              if(@mobile_view == :comanda, do: "badge-neutral", else: "badge-primary")
+            ]}>
+              {dish_count(@order)}
+            </span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 grid-rows-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
           <%!-- ── PANEL IZQUIERDO: Buscador de menú ───────────────────────────── --%>
-          <div class="h-full min-h-0">
+          <div
+            data-panel="menu"
+            class={["h-full min-h-0", @mobile_view != :menu && "hidden lg:block"]}
+          >
             <div class="bg-base-100 rounded-2xl border border-base-300 shadow-sm overflow-hidden flex flex-col h-full min-h-0">
               <%!-- Tabs: Menú / Paquetes (estático) --%>
               <div class="shrink-0 px-4 pt-3 pb-0 border-b border-base-300">
@@ -1444,7 +1496,10 @@ defmodule CRCWeb.Waiter.OrderLive do
           </div>
 
           <%!-- ── PANEL DERECHO: Comanda ──────────────────────────────────── --%>
-          <div class="h-full min-h-0">
+          <div
+            data-panel="comanda"
+            class={["h-full min-h-0", @mobile_view != :comanda && "hidden lg:block"]}
+          >
             <div class="bg-base-100 rounded-2xl border border-base-300 shadow-sm overflow-hidden flex flex-col h-full min-h-0">
               <%!-- Encabezado de comanda (estático) --%>
               <div class="shrink-0 px-4 py-3 border-b border-base-300 flex items-center justify-between gap-2">
@@ -2065,6 +2120,21 @@ defmodule CRCWeb.Waiter.OrderLive do
             </div>
           </div>
         </div>
+
+        <%!-- Teléfono, vista Menú: total a la vista y acceso directo a la comanda --%>
+        <%= if @mobile_view == :menu and dish_count(@order) > 0 do %>
+          <button
+            class="lg:hidden shrink-0 btn btn-primary min-h-12 h-12 w-full justify-between rounded-2xl"
+            phx-click="set_mobile_view"
+            phx-value-view="comanda"
+          >
+            <span class="flex items-center gap-2">
+              <.icon name="hero-clipboard-document-list" class="size-5" />
+              Ver comanda · {dish_count(@order)}
+            </span>
+            <span class="font-bold">${format_price(Orders.calculate_order_total(@order))}</span>
+          </button>
+        <% end %>
       </div>
     </div>
 
@@ -2519,6 +2589,14 @@ defmodule CRCWeb.Waiter.OrderLive do
         subtotal: Decimal.mult(unit_price, Decimal.new(oi.quantity))
       }
     end)
+  end
+
+  # Dishes still counting on the bill (extras and variants hang off a dish, so they don't count).
+  defp dish_count(%{order_items: items}) do
+    items
+    |> Enum.filter(&(&1.menu_item_id && &1.status not in ["cancelled", "cancelled_waste"]))
+    |> Enum.map(& &1.quantity)
+    |> Enum.sum()
   end
 
   defp format_price(%Decimal{} = price) do

@@ -1359,7 +1359,10 @@ defmodule CRCWeb.Waiter.OrderLiveTest do
       order = insert_order()
       insert_order_item(order.id, mi.id)
 
-      {:ok, _lv, html} = live(conn, "/mesa/#{order.id}")
+      {:ok, lv, _html} = live(conn, "/mesa/#{order.id}")
+      item_id = hd(CRC.Orders.get_order!(order.id).order_items).id
+      # Ingredient toggles live under "Más"
+      html = render_click(lv, "toggle_item_more", %{"id" => to_string(item_id)})
       # The ingredient name should appear as a toggle badge
       assert html =~ prod.name
       # The "Sin:" label is shown
@@ -1388,6 +1391,7 @@ defmodule CRCWeb.Waiter.OrderLiveTest do
       item = insert_order_item(order.id, mi.id)
 
       {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+      render_click(lv, "toggle_item_more", %{"id" => to_string(item.id)})
 
       html =
         render_click(lv, "toggle_exclusion", %{

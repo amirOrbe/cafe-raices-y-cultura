@@ -52,6 +52,7 @@ defmodule CRCWeb.Waiter.OrderLive do
       |> assign(:discount_pct, 0)
       |> assign(:discounts, [])
       |> assign(:discounting_item_id, nil)
+      |> assign(:expanded_item_id, nil)
       |> assign(:cancelling_item, nil)
       |> assign(:now, DateTime.utc_now())
       |> assign(:low_stock_threshold, @low_stock_threshold)
@@ -652,6 +653,16 @@ defmodule CRCWeb.Waiter.OrderLive do
 
   def handle_event("set_mobile_view", %{"view" => view}, socket) when view in ~w(menu comanda) do
     {:noreply, assign(socket, :mobile_view, String.to_existing_atom(view))}
+  end
+
+  def handle_event("toggle_item_more", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+    open = if socket.assigns.expanded_item_id == id, do: nil, else: id
+
+    {:noreply,
+     socket
+     |> assign(:expanded_item_id, open)
+     |> assign(:discounting_item_id, nil)}
   end
 
   def handle_event("toggle_item_discount", %{"id" => id}, socket) do
@@ -1708,56 +1719,35 @@ defmodule CRCWeb.Waiter.OrderLive do
                                   </button>
                                 <% end %>
 
-                                <%!-- Extras (solo platillos pendientes sin paquete ni recompensa, y con extras disponibles) --%>
-                                <%= if not cancelled? and not served? and not is_nil(item.menu_item_id) and is_nil(item.package_id) and is_nil(item.loyalty_redemption_id) and item.status == "pending" and @order.status != "closed" and MapSet.member?(@menu_item_ids_with_extras, item.menu_item_id) do %>
+                                <%!-- Más: abre extras, descuento, sin, variantes, para quién y nota --%>
+                                <%= if item.status == "pending" and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) and @order.status != "closed" do %>
                                   <button
                                     class={[
-                                      "btn btn-sm btn-grow gap-1",
-                                      if(
-                                        @selected_menu_item &&
-                                          @selected_menu_item.id == item.menu_item_id,
-                                        do: "btn-accent",
-                                        else: "btn-outline btn-accent"
+                                      "btn h-11 min-h-11 gap-1 px-3",
+                                      if(@expanded_item_id == item.id,
+                                        do: "btn-primary",
+                                        else: "btn-outline btn-primary"
                                       )
                                     ]}
-                                    phx-click="select_menu_item_extras"
-                                    phx-value-id={item.menu_item_id}
-                                    title="Agregar extras"
-                                  >
-                                    <.icon name="hero-plus-circle" class="size-4" /> Extras
-                                  </button>
-                                <% end %>
-
-                                <%!-- Descuento solo a este platillo --%>
-                                <%= if not cancelled? and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) and @order.status != "closed" do %>
-                                  <button
-                                    class={[
-                                      "btn btn-sm gap-1",
-                                      if(
-                                        @discounting_item_id == item.id or
-                                          item.discount_percentage > 0,
-                                        do: "btn-success",
-                                        else: "btn-outline btn-success"
-                                      )
-                                    ]}
-                                    phx-click="toggle_item_discount"
+                                    phx-click="toggle_item_more"
                                     phx-value-id={item.id}
-                                    title="Descuento solo a este platillo"
+                                    aria-expanded={to_string(@expanded_item_id == item.id)}
+                                    aria-label={"Más opciones de #{item.menu_item.name}"}
                                   >
-                                    <.icon name="hero-receipt-percent" class="size-4" /> Desc.
+                                    <.icon name="hero-adjustments-horizontal" class="size-5" /> Más
                                   </button>
                                 <% end %>
 
                                 <%!-- Repetir --%>
                                 <%= if not cancelled? and not served? and not is_nil(item.menu_item_id) and item.status in ["sent", "ready"] and @order.status != "closed" do %>
                                   <button
-                                    aria-label="Repetir"
-                                    class="btn btn-sm btn-ghost btn-circle text-primary"
+                                    aria-label={"Repetir #{item.menu_item.name}"}
+                                    class="btn btn-ghost btn-circle size-11 min-h-11 text-primary"
                                     phx-click="repeat_item"
                                     phx-value-menu-item-id={item.menu_item_id}
                                     title="Repetir"
                                   >
-                                    <.icon name="hero-arrow-path" class="size-4" />
+                                    <.icon name="hero-arrow-path" class="size-5" />
                                   </button>
                                 <% end %>
 
@@ -1765,19 +1755,19 @@ defmodule CRCWeb.Waiter.OrderLive do
                                 <%= if not cancelled? and not served? and is_nil(item.loyalty_redemption_id) do %>
                                   <div class="flex items-center">
                                     <button
-                                      aria-label="Quitar"
-                                      class="btn btn-xs btn-ghost btn-circle"
+                                      aria-label={"Quitar uno de #{item_label(item)}"}
+                                      class="btn btn-ghost btn-circle size-11 min-h-11"
                                       phx-click="decrement_item"
                                       phx-value-id={item.id}
                                       disabled={item.quantity <= 1 or locked?(@order)}
                                     >
-                                      <.icon name="hero-minus" class="size-3.5" />
+                                      <.icon name="hero-minus" class="size-5" />
                                     </button>
-                                    <span class="w-7 text-center text-sm font-bold">{item.quantity}</span>
+                                    <span class="w-8 text-center text-base font-bold">{item.quantity}</span>
                                     <% max_qty = item_max_quantity(item) %>
                                     <button
-                                      aria-label="Agregar"
-                                      class="btn btn-xs btn-ghost btn-circle"
+                                      aria-label={"Agregar uno de #{item_label(item)}"}
+                                      class="btn btn-ghost btn-circle size-11 min-h-11"
                                       phx-click="increment_item"
                                       phx-value-id={item.id}
                                       disabled={
@@ -1790,7 +1780,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                           else: nil
                                       }
                                     >
-                                      <.icon name="hero-plus" class="size-3.5" />
+                                      <.icon name="hero-plus" class="size-5" />
                                     </button>
                                   </div>
                                 <% end %>
@@ -1798,60 +1788,160 @@ defmodule CRCWeb.Waiter.OrderLive do
                                 <%!-- Eliminar / cancelar (las líneas de recompensa se quitan desde el banner) --%>
                                 <%= if not cancelled? and not served? and is_nil(item.loyalty_redemption_id) and @order.status != "closed" do %>
                                   <%= if item.status == "pending" do %>
-                                    <button
-                                      aria-label="Eliminar"
-                                      class="btn btn-xs btn-ghost btn-circle text-error"
-                                      phx-click="remove_item"
-                                      phx-value-id={item.id}
-                                    >
-                                      <.icon name="hero-trash" class="size-3.5" />
-                                    </button>
+                                    <div class="flex items-center ml-2 pl-2 border-l border-base-300">
+                                      <button
+                                        id={"rm-ask-#{item.id}"}
+                                        aria-label={"Eliminar #{item_label(item)}"}
+                                        class="btn btn-ghost btn-circle size-11 min-h-11 text-error"
+                                        phx-click={
+                                          JS.hide(to: "#rm-ask-#{item.id}")
+                                          |> JS.show(to: "#rm-ok-#{item.id}", display: "flex")
+                                        }
+                                      >
+                                        <.icon name="hero-trash" class="size-5" />
+                                      </button>
+                                      <div id={"rm-ok-#{item.id}"} class="hidden items-center gap-1">
+                                        <button
+                                          class="btn btn-error h-11 min-h-11 px-3"
+                                          phx-click="remove_item"
+                                          phx-value-id={item.id}
+                                        >
+                                          ¿Quitar?
+                                        </button>
+                                        <button
+                                          class="btn btn-ghost h-11 min-h-11 px-3"
+                                          phx-click={
+                                            JS.show(to: "#rm-ask-#{item.id}", display: "inline-flex")
+                                            |> JS.hide(to: "#rm-ok-#{item.id}")
+                                          }
+                                        >
+                                          No
+                                        </button>
+                                      </div>
+                                    </div>
                                   <% else %>
                                     <button
-                                      aria-label="Quitar"
-                                      class="btn btn-xs btn-ghost btn-circle text-error"
+                                      aria-label={"Cancelar #{item_label(item)}"}
+                                      class="btn btn-ghost btn-circle size-11 min-h-11 text-error ml-2"
                                       phx-click="request_cancel_item"
                                       phx-value-id={item.id}
                                     >
-                                      <.icon name="hero-x-circle" class="size-4" />
+                                      <.icon name="hero-x-circle" class="size-5" />
                                     </button>
                                   <% end %>
                                 <% end %>
                               </div>
                             </div>
 
-                            <%!-- Formulario de descuento solo a este platillo --%>
-                            <%= if @discounting_item_id == item.id do %>
-                              <form
-                                phx-submit="set_item_discount"
-                                class="mt-2 flex flex-col sm:flex-row sm:items-center gap-2"
-                              >
-                                <input type="hidden" name="item_id" value={item.id} />
-                                <label class="text-xs text-base-content/70 shrink-0">
-                                  Descuento solo a este platillo
-                                </label>
-                                <div class="flex items-center gap-2">
-                                  <input
-                                    type="number"
-                                    name="pct"
-                                    min="0"
-                                    max="100"
-                                    step="1"
-                                    inputmode="numeric"
-                                    value={item.discount_percentage}
-                                    class="input input-sm input-bordered w-24"
-                                    aria-label="Porcentaje de descuento"
-                                  />
-                                  <span class="text-sm">%</span>
-                                  <button type="submit" class="btn btn-sm btn-success">Aplicar</button>
-                                </div>
-                                <span class="text-xs text-base-content/60">0 para quitarlo</span>
-                              </form>
+                            <%!-- Resumen de lo elegido, con "Más" cerrado --%>
+                            <% summary = item_summary(item, @order.order_items) %>
+                            <%= if item.status == "pending" and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) and @expanded_item_id != item.id and summary != [] do %>
+                              <p class="mt-1.5 text-xs text-base-content/75 flex flex-wrap gap-x-3 gap-y-0.5">
+                                <span :for={part <- summary}>{part}</span>
+                              </p>
                             <% end %>
 
-                            <%!-- Modificadores (solo pendientes, no recompensas) --%>
-                            <%= if item.status == "pending" and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) do %>
-                              <div class="mt-2 space-y-1.5 pl-0">
+                            <%!-- Más opciones (solo pendientes, no recompensas) --%>
+                            <%= if item.status == "pending" and not is_nil(item.menu_item_id) and is_nil(item.loyalty_redemption_id) and @expanded_item_id == item.id do %>
+                              <div class="mt-3 space-y-3 rounded-xl bg-base-200/50 p-3">
+                                <div class="flex flex-wrap gap-2">
+                                  <%= if not cancelled? and not served? and not is_nil(item.menu_item_id) and is_nil(item.package_id) and is_nil(item.loyalty_redemption_id) and item.status == "pending" and MapSet.member?(@menu_item_ids_with_extras, item.menu_item_id) do %>
+                                    <button
+                                      class={[
+                                        "btn h-11 min-h-11 gap-1 px-3",
+                                        if(
+                                          @selected_menu_item &&
+                                            @selected_menu_item.id == item.menu_item_id,
+                                          do: "btn-accent",
+                                          else: "btn-outline btn-accent"
+                                        )
+                                      ]}
+                                      phx-click="select_menu_item_extras"
+                                      phx-value-id={item.menu_item_id}
+                                      title="Agregar extras"
+                                    >
+                                      <.icon name="hero-plus-circle" class="size-5" /> Extras
+                                    </button>
+                                  <% end %>
+                                  <button
+                                    class={[
+                                      "btn h-11 min-h-11 gap-1 px-3",
+                                      if(
+                                        @discounting_item_id == item.id or
+                                          item.discount_percentage > 0,
+                                        do: "btn-success",
+                                        else: "btn-outline btn-success"
+                                      )
+                                    ]}
+                                    phx-click="toggle_item_discount"
+                                    phx-value-id={item.id}
+                                    title="Descuento solo a este platillo"
+                                  >
+                                    <.icon name="hero-receipt-percent" class="size-5" />
+                                    {if item.discount_percentage > 0,
+                                      do: "Descuento #{item.discount_percentage}%",
+                                      else: "Descuento"}
+                                  </button>
+                                </div>
+
+                                <%= if @discounting_item_id == item.id do %>
+                                  <div class="space-y-2">
+                                    <p class="text-xs font-semibold text-base-content/80">
+                                      Descuento solo a este platillo
+                                    </p>
+                                    <div class="flex flex-wrap gap-2">
+                                      <%= for pct <- [10, 15, 20, 50] do %>
+                                        <button
+                                          class={[
+                                            "btn h-11 min-h-11 px-4",
+                                            if(item.discount_percentage == pct,
+                                              do: "btn-success",
+                                              else: "btn-outline btn-success"
+                                            )
+                                          ]}
+                                          phx-click="set_item_discount"
+                                          phx-value-item_id={item.id}
+                                          phx-value-pct={pct}
+                                        >
+                                          {pct}%
+                                        </button>
+                                      <% end %>
+                                    </div>
+                                    <form
+                                      phx-submit="set_item_discount"
+                                      class="flex flex-wrap items-center gap-2"
+                                    >
+                                      <input type="hidden" name="item_id" value={item.id} />
+                                      <input
+                                        type="number"
+                                        name="pct"
+                                        min="0"
+                                        max="100"
+                                        step="1"
+                                        inputmode="numeric"
+                                        value={item.discount_percentage}
+                                        class="input input-bordered h-11 w-24"
+                                        aria-label="Otro porcentaje de descuento"
+                                      />
+                                      <span class="text-sm">%</span>
+                                      <button type="submit" class="btn btn-success h-11 min-h-11 px-4">
+                                        Aplicar
+                                      </button>
+                                      <%= if item.discount_percentage > 0 do %>
+                                        <button
+                                          type="button"
+                                          class="btn btn-ghost h-11 min-h-11 px-3 text-error"
+                                          phx-click="set_item_discount"
+                                          phx-value-item_id={item.id}
+                                          phx-value-pct="0"
+                                        >
+                                          Quitar descuento
+                                        </button>
+                                      <% end %>
+                                    </form>
+                                  </div>
+                                <% end %>
+
                                 <%!-- Exclusiones --%>
                                 <%= if item.menu_item.menu_item_ingredients != [] do %>
                                   <div class="flex flex-wrap items-center gap-1">
@@ -2597,6 +2687,26 @@ defmodule CRCWeb.Waiter.OrderLive do
     |> Enum.filter(&(&1.menu_item_id && &1.status not in ["cancelled", "cancelled_waste"]))
     |> Enum.map(& &1.quantity)
     |> Enum.sum()
+  end
+
+  defp item_label(%{product_id: pid, product: product}) when not is_nil(pid), do: product.name
+  defp item_label(item), do: item.menu_item.name
+
+  # What a pending line already carries (exclusions, variants, person, note), as short
+  # phrases for the collapsed row so nothing set under "Más" is hidden from the waiter.
+  defp item_summary(item, all_items) do
+    exclusions =
+      case Enum.map(item.exclusions, &(&1.product && &1.product.name))
+           |> Enum.reject(&is_nil/1) do
+        [] -> []
+        names -> ["Sin " <> Enum.join(names, ", ")]
+      end
+
+    variants = all_items |> get_variant_items(item) |> Enum.map(& &1.variant.name)
+    person = if item.for_person in [nil, ""], do: [], else: ["Para " <> item.for_person]
+    note = if item.notes in [nil, ""], do: [], else: ["Nota: " <> String.slice(item.notes, 0, 40)]
+
+    exclusions ++ variants ++ person ++ note
   end
 
   defp format_price(%Decimal{} = price) do

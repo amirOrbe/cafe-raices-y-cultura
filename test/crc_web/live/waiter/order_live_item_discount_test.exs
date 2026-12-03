@@ -43,22 +43,46 @@ defmodule CRCWeb.Waiter.OrderLiveItemDiscountTest do
     assert {:error, :order_closed} = Orders.set_item_discount(line.id, 10)
   end
 
-  test "waiter applies it from the comanda", %{conn: conn, order: order, pan_line: line} do
-    {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+  defp open_discount(lv, line) do
+    unless has_element?(lv, "button[phx-value-id='#{line.id}'][phx-click='toggle_item_discount']") do
+      lv
+      |> element("button[phx-value-id='#{line.id}'][phx-click='toggle_item_more']")
+      |> render_click()
+    end
 
     lv
     |> element("button[phx-value-id='#{line.id}'][phx-click='toggle_item_discount']")
     |> render_click()
+  end
+
+  defp discount_of(order, line) do
+    Orders.get_order!(order.id).order_items
+    |> Enum.find(&(&1.id == line.id))
+    |> Map.get(:discount_percentage)
+  end
+
+  test "waiter applies a custom percentage from \"Más\"", %{
+    conn: conn,
+    order: order,
+    pan_line: line
+  } do
+    {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+    open_discount(lv, line)
 
     html = lv |> form("form[phx-submit='set_item_discount']", %{"pct" => "30"}) |> render_submit()
     assert html =~ "-30%"
-
-    assert Orders.get_order!(order.id).order_items
-           |> Enum.find(&(&1.id == line.id))
-           |> Map.get(:discount_percentage) == 30
+    assert discount_of(order, line) == 30
   end
 
-  test "waiter can remove a discount by setting it to 0", %{
+  test "waiter applies a preset in one tap", %{conn: conn, order: order, pan_line: line} do
+    {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+    open_discount(lv, line)
+
+    lv |> element("button[phx-click='set_item_discount'][phx-value-pct='20']") |> render_click()
+    assert discount_of(order, line) == 20
+  end
+
+  test "waiter can remove a discount with \"Quitar descuento\"", %{
     conn: conn,
     order: order,
     pan_line: line
@@ -66,17 +90,28 @@ defmodule CRCWeb.Waiter.OrderLiveItemDiscountTest do
     original = Orders.calculate_order_total(Orders.get_order!(order.id))
     {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
 
-    for pct <- ["30", "0"] do
-      lv
-      |> element("button[phx-value-id='#{line.id}'][phx-click='toggle_item_discount']")
-      |> render_click()
+    open_discount(lv, line)
+    lv |> element("button[phx-click='set_item_discount'][phx-value-pct='50']") |> render_click()
+    assert discount_of(order, line) == 50
 
-      lv |> form("form[phx-submit='set_item_discount']", %{"pct" => pct}) |> render_submit()
-    end
+    open_discount(lv, line)
+    lv |> element("button", "Quitar descuento") |> render_click()
 
     reloaded = Orders.get_order!(order.id)
-    assert Enum.find(reloaded.order_items, &(&1.id == line.id)).discount_percentage == 0
+    assert discount_of(order, line) == 0
     assert Decimal.equal?(Orders.calculate_order_total(reloaded), original)
-    refute render(lv) =~ "-30%"
+    refute render(lv) =~ "-50%"
+  end
+
+  test "a line with a note and an exclusion shows a summary while \"Más\" is closed", %{
+    conn: conn,
+    order: order,
+    pan_line: line
+  } do
+    {:ok, _} = Orders.update_item(line, %{notes: "sin azúcar", for_person: "señora"})
+    {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+
+    assert has_element?(lv, "p", "Nota: sin azúcar")
+    assert has_element?(lv, "p", "Para señora")
   end
 end

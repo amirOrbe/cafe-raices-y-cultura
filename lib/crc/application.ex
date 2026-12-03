@@ -23,17 +23,22 @@ defmodule CRC.Application do
       CRC.RateLimiter,
       # Fire-and-forget work (emails) that must be logged if it crashes and
       # get a chance to finish when the machine shuts down.
-      {Task.Supervisor, name: CRC.TaskSupervisor},
-      # Start a worker by calling: CRC.Worker.start_link(arg)
-      # {CRC.Worker, arg},
-      # Start to serve requests, typically the last entry
-      CRCWeb.Endpoint
+      {Task.Supervisor, name: CRC.TaskSupervisor}
     ]
+
+    # Photo-gallery reminders and cleanup; off in tests (they call run_maintenance/1 directly).
+    children = children ++ gallery_janitor() ++ [CRCWeb.Endpoint]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: CRC.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp gallery_janitor do
+    if Application.get_env(:crc, :start_gallery_janitor, true),
+      do: [CRC.Lab.GalleryJanitor],
+      else: []
   end
 
   # Tell Phoenix to update the endpoint configuration

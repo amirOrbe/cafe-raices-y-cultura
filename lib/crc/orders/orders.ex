@@ -142,6 +142,30 @@ defmodule CRC.Orders do
     |> Repo.update()
   end
 
+  @doc """
+  A customer's closed bills, newest first, without items (light enough for a list).
+  Only the fields the customer-facing list needs.
+  """
+  def list_closed_for_customer(customer_id, limit \\ 30) do
+    Order
+    |> where([o], o.customer_id == ^customer_id and o.status == "closed")
+    |> order_by([o], desc: o.closed_at, desc: o.id)
+    |> limit(^limit)
+    |> select(
+      [o],
+      struct(o, [:id, :closed_at, :total, :discount_percentage, :payment_method, :order_type])
+    )
+    |> Repo.all()
+  end
+
+  @doc """
+  The customer's own closed order, or `nil`. The customer id is part of the lookup, so an
+  order id taken from anywhere else can never open someone else's bill.
+  """
+  def get_closed_for_customer(order_id, customer_id) do
+    Repo.get_by(Order, id: order_id, customer_id: customer_id, status: "closed")
+  end
+
   @doc "Fetches an order by its public bill token. Raises Ecto.NoResultsError if not found."
   def get_order_by_token!(token) do
     Order

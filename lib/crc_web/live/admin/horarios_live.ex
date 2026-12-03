@@ -90,7 +90,7 @@ defmodule CRCWeb.Admin.HorariosLive do
   def handle_event("open_add", _params, socket) do
     staff =
       Accounts.list_users()
-      |> Enum.reject(&(&1.role == "cliente" or not &1.is_active))
+      |> Enum.reject(&(&1.role not in ["admin", "empleado"] or not &1.is_active))
 
     socket =
       socket

@@ -6,7 +6,11 @@ defmodule CRCWeb.Router do
       fetch_current_user: 2,
       redirect_if_authenticated: 2,
       require_authenticated_user: 2,
-      require_admin: 2
+      require_admin: 2,
+      require_lab_access: 2,
+      require_customer: 2,
+      require_profile_user: 2,
+      require_staff: 2
     ]
 
   pipeline :browser do
@@ -20,6 +24,12 @@ defmodule CRCWeb.Router do
     plug :touch_session
   end
 
+  # Pages reached through a secret link: keep them out of search engines and never
+  # leak the URL (the token) through the Referer header.
+  pipeline :private_link do
+    plug :put_private_link_headers
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -30,6 +40,23 @@ defmodule CRCWeb.Router do
 
   pipeline :require_admin_role do
     plug :require_admin
+  end
+
+  # Café staff tools: active admins and employees only (allowlist; see UserAuth.require_staff/2).
+  pipeline :staff_only do
+    plug :require_staff
+  end
+
+  pipeline :customer_only do
+    plug :require_customer
+  end
+
+  pipeline :profile_only do
+    plug :require_profile_user
+  end
+
+  pipeline :require_lab do
+    plug :require_lab_access
   end
 
   # ---------------------------------------------------------------------------
@@ -56,6 +83,24 @@ defmodule CRCWeb.Router do
     end
   end
 
+  # Local stand-in for the photo bucket: only compiled in when the configured storage is the
+  # on-disk one (dev/test), never in production. No session/CSRF: every URL is signed.
+  if Application.compile_env(:crc, :lab_storage, [])[:adapter] == CRC.Lab.Storage.Local do
+    scope "/dev/lab-storage", CRCWeb do
+      match :*, "/:token", LabStorageController, :object
+    end
+  end
+
+  # Customer-facing film lab tracking page and photo gallery — unguessable token, no login
+  scope "/", CRCWeb do
+    pipe_through [:browser, :private_link]
+
+    live_session :private_link,
+      on_mount: [{CRCWeb.UserAuth, :fetch_current_user}] do
+      live "/rollo/:token", RolloLive
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # Authentication — only accessible without an active session
   # ---------------------------------------------------------------------------
@@ -65,6 +110,10 @@ defmodule CRCWeb.Router do
 
     get "/iniciar-sesion", SessionController, :new
     post "/iniciar-sesion", SessionController, :create
+
+    get "/registro", RegistrationController, :new
+    post "/registro", RegistrationController, :create
+    get "/registro/enviado", RegistrationController, :sent
   end
 
   # ---------------------------------------------------------------------------
@@ -78,14 +127,17 @@ defmodule CRCWeb.Router do
   end
 
   # ---------------------------------------------------------------------------
-  # Staff tools — any authenticated user (all roles)
+  # Staff tools — active admins and employees only
   # ---------------------------------------------------------------------------
 
   scope "/", CRCWeb do
-    pipe_through [:browser, :require_auth]
+    pipe_through [:browser, :require_auth, :staff_only]
 
     live_session :staff,
-      on_mount: [{CRCWeb.UserAuth, :require_authenticated_user}] do
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_staff}
+      ] do
       live "/bitacora", BitacoraLive
       live "/produccion", ProduccionLive
       live "/faltantes", FaltantesLive
@@ -93,17 +145,48 @@ defmodule CRCWeb.Router do
   end
 
   # ---------------------------------------------------------------------------
-  # Employee self-service — any authenticated non-client user
+  # Employee self-service — active admins and employees only
   # ---------------------------------------------------------------------------
 
   scope "/", CRCWeb.Employee, as: :employee do
-    pipe_through [:browser, :require_auth]
+    pipe_through [:browser, :require_auth, :staff_only]
 
     live_session :employee,
-      on_mount: [{CRCWeb.UserAuth, :require_authenticated_user}] do
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_staff}
+      ] do
       live "/mi-horario", MyScheduleLive
-      live "/mi-perfil", ProfileLive
       live "/calendario", CalendarioLive
+    end
+  end
+
+  # Own profile — admins, employees and the lab owner (customers get /mi-cuenta).
+  scope "/", CRCWeb.Employee, as: :employee do
+    pipe_through [:browser, :require_auth, :profile_only]
+
+    live_session :profile,
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_profile}
+      ] do
+      live "/mi-perfil", ProfileLive
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Customer area — active customer accounts only
+  # ---------------------------------------------------------------------------
+
+  scope "/", CRCWeb.Customer, as: :customer do
+    pipe_through [:browser, :require_auth, :customer_only]
+
+    live_session :customer,
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_customer}
+      ] do
+      live "/mi-cuenta", AccountLive
     end
   end
 
@@ -155,14 +238,35 @@ defmodule CRCWeb.Router do
   end
 
   # ---------------------------------------------------------------------------
+  # La Vera Film House — lab owner (role "lab"), staff and admins; active users only
+  # ---------------------------------------------------------------------------
+
+  scope "/laboratorio", CRCWeb.Lab, as: :lab do
+    pipe_through [:browser, :require_auth, :require_lab]
+
+    live_session :lab,
+      on_mount: [{CRCWeb.UserAuth, :require_lab_access}],
+      layout: {CRCWeb.Layouts, :lab} do
+      live "/", BoardLive
+      live "/nuevo", NewLive
+      live "/servicios", ServicesLive
+      live "/solicitudes", RequestsLive
+      live "/:id", ShowLive
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Stations — requires active session
   # ---------------------------------------------------------------------------
 
   scope "/mesa", CRCWeb.Waiter, as: :waiter do
-    pipe_through [:browser, :require_auth]
+    pipe_through [:browser, :require_auth, :staff_only]
 
     live_session :waiter,
-      on_mount: [{CRCWeb.UserAuth, :require_authenticated_user}] do
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_staff}
+      ] do
       live "/", TableLive
       live "/historial", HistorialLive
       live "/:id", OrderLive
@@ -170,19 +274,25 @@ defmodule CRCWeb.Router do
   end
 
   scope "/cocina", CRCWeb.Kitchen, as: :kitchen do
-    pipe_through [:browser, :require_auth]
+    pipe_through [:browser, :require_auth, :staff_only]
 
     live_session :kitchen,
-      on_mount: [{CRCWeb.UserAuth, :require_authenticated_user}] do
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_staff}
+      ] do
       live "/", DisplayLive
     end
   end
 
   scope "/barra", CRCWeb.Barra, as: :barra do
-    pipe_through [:browser, :require_auth]
+    pipe_through [:browser, :require_auth, :staff_only]
 
     live_session :barra,
-      on_mount: [{CRCWeb.UserAuth, :require_authenticated_user}] do
+      on_mount: [
+        {CRCWeb.UserAuth, :require_authenticated_user},
+        {CRCWeb.UserAuth, :require_staff}
+      ] do
       live "/", DisplayLive
     end
   end
@@ -206,6 +316,13 @@ defmodule CRCWeb.Router do
   # Rolling session — touch the cookie on every request so the 8-hour
   # inactivity timer resets whenever the user opens the app.
   # ---------------------------------------------------------------------------
+
+  defp put_private_link_headers(conn, _opts) do
+    conn
+    |> put_resp_header("x-robots-tag", "noindex, nofollow")
+    |> put_resp_header("referrer-policy", "no-referrer")
+    |> put_resp_header("cache-control", "private, no-store")
+  end
 
   defp touch_session(conn, _opts) do
     if get_session(conn, "user_id") do

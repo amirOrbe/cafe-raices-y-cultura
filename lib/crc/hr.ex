@@ -372,7 +372,7 @@ defmodule CRC.HR do
 
     users =
       User
-      |> where([u], u.role != "cliente" and u.is_active == true)
+      |> where([u], u.role in ["admin", "empleado"] and u.is_active == true)
       |> order_by([u], u.name)
       |> Repo.all()
 
@@ -402,7 +402,7 @@ defmodule CRC.HR do
     AttendanceRecord
     |> where([a], a.date >= ^start_date and a.date <= ^end_date)
     |> join(:inner, [a], u in assoc(a, :user))
-    |> where([_a, u], u.role != "cliente")
+    |> where([_a, u], u.role in ["admin", "empleado"])
     |> preload([_a, u], user: u)
     |> order_by([a], a.date)
     |> Repo.all()

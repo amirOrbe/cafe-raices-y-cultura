@@ -390,6 +390,12 @@ defmodule CRCWeb.AdminComponents do
         ]
       },
       %{
+        label: "La Vera Film House",
+        items: [
+          %{path: "/laboratorio", label: "Laboratorio", icon: "hero-film"}
+        ]
+      },
+      %{
         label: "Eventos y Colaboraciones",
         items: [
           %{path: "/admin/eventos", label: "Eventos", icon: "hero-calendar"},

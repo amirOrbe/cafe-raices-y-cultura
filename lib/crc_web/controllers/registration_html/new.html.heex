@@ -1,0 +1,82 @@
+<div class="min-h-screen bg-base-200 flex items-center justify-center px-4 py-8">
+  <div class="w-full max-w-sm">
+    <div class="flex justify-center mb-6">
+      <a href="/">
+        <img
+          src="/images/brand/logo-color.webp"
+          alt="Café Raíces y Cultura"
+          class="h-16 w-auto"
+        />
+      </a>
+    </div>
+
+    <div class="bg-base-100 rounded-2xl shadow-md border border-base-300 p-6 sm:p-8">
+      <h1 class="text-xl font-bold text-base-content mb-1">Crea tu cuenta</h1>
+      <p class="text-sm text-base-content/70 mb-5">
+        Con tu cuenta puedes pedir que La Vera Film House recoja tus rollos y ver cómo van.
+      </p>
+
+      <p :if={@error} role="alert" class="rounded-lg bg-error/10 p-3 text-sm text-error mb-4">
+        {@error}
+      </p>
+
+      <form action={~p"/registro"} method="post" class="space-y-4" novalidate>
+        <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+        <%!-- Honeypot: real people never see or fill it --%>
+        <div class="absolute -left-[9999px]" aria-hidden="true">
+          <label>
+            No llenes este campo
+            <input type="text" name="user[website]" tabindex="-1" autocomplete="off" />
+          </label>
+        </div>
+
+        <div :for={
+          {field, label, type, auto} <- [
+            {:name, "Nombre", "text", "name"},
+            {:email, "Correo electrónico", "email", "email"},
+            {:phone, "Teléfono (para avisarte cuando pasemos)", "tel", "tel"},
+            {:password, "Contraseña (mínimo 8 caracteres)", "password", "new-password"}
+          ]
+        }>
+          <label for={"user_#{field}"} class="block text-sm font-medium mb-1">{label}</label>
+          <input
+            id={"user_#{field}"}
+            type={type}
+            name={"user[#{field}]"}
+            value={
+              if field != :password,
+                do:
+                  Phoenix.HTML.Form.normalize_value(
+                    type,
+                    Ecto.Changeset.get_field(@changeset, field)
+                  )
+            }
+            autocomplete={auto}
+            required
+            aria-describedby={
+              if @changeset.action && @changeset.errors[field], do: "err_#{field}"
+            }
+            class={[
+              "input input-bordered w-full h-12",
+              @changeset.action && @changeset.errors[field] && "input-error"
+            ]}
+          />
+          <p
+            :if={@changeset.action && @changeset.errors[field]}
+            id={"err_#{field}"}
+            class="text-sm text-error mt-1"
+          >
+            {translate_error(@changeset.errors[field])}
+          </p>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-full h-12 min-h-12">Crear cuenta</button>
+      </form>
+
+      <p class="text-center text-sm mt-5">
+        ¿Ya tienes cuenta?
+        <a href="/iniciar-sesion" class="font-semibold text-primary hover:underline">Inicia sesión</a>
+      </p>
+    </div>
+  </div>
+</div>

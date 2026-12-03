@@ -814,7 +814,7 @@ defmodule CRCWeb.HomeLive do
                 </a>
                 <!-- WhatsApp -->
                 <a
-                  href="https://wa.me/525572155523"
+                  href="https://wa.me/525646587470"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="w-10 h-10 bg-base-300 hover:bg-primary hover:text-primary-content rounded-xl flex items-center justify-center transition-all"

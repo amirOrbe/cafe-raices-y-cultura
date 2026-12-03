@@ -114,4 +114,25 @@ defmodule CRCWeb.Waiter.OrderLiveItemDiscountTest do
     assert has_element?(lv, "p", "Nota: sin azúcar")
     assert has_element?(lv, "p", "Para señora")
   end
+
+  test "the payment step says how much came off in dish discounts", %{
+    conn: conn,
+    order: order,
+    pan_line: line
+  } do
+    {:ok, _} = Orders.set_item_discount(line.id, 50)
+    {:ok, lv, _} = live(conn, "/mesa/#{order.id}")
+
+    html = render_click(lv, "show_payment_step")
+    assert html =~ "Incluye $80 de descuento en platillos"
+    assert html =~ "Elige el método de pago"
+  end
+
+  test "menu and comanda stay on screen together (no tabs to switch)", %{conn: conn, order: order} do
+    {:ok, lv, html} = live(conn, "/mesa/#{order.id}")
+
+    refute html =~ ~s(role="tablist")
+    assert has_element?(lv, "input[name='query']")
+    assert has_element?(lv, "button", "Enviar a cocina")
+  end
 end

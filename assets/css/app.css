@@ -41,7 +41,7 @@
   --color-neutral: oklch(37% 0.016 264);
   --color-neutral-content: oklch(97% 0.015 78);
   /* Semantic */
-  --color-info: oklch(62% 0.214 259.815);
+  --color-info: oklch(50% 0.2 259.815);
   --color-info-content: oklch(97% 0.014 254.604);
   --color-success: oklch(50% 0.13 165);
   --color-success-content: oklch(98% 0.014 180.72);

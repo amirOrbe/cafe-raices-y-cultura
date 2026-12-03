@@ -33,8 +33,6 @@ defmodule CRCWeb.Waiter.OrderLive do
       |> assign(:packages, packages)
       |> assign(:selected_category_id, nil)
       |> assign(:menu_tab, :menu)
-      # Phone only (< lg): which panel is on screen. Open on the comanda when it already has dishes.
-      |> assign(:mobile_view, if(dish_count(order) > 0, do: :comanda, else: :menu))
       |> assign(:menu_items, [])
       |> assign(:selected_menu_item, nil)
       |> assign(:extras, [])
@@ -651,10 +649,6 @@ defmodule CRCWeb.Waiter.OrderLive do
     end
   end
 
-  def handle_event("set_mobile_view", %{"view" => view}, socket) when view in ~w(menu comanda) do
-    {:noreply, assign(socket, :mobile_view, String.to_existing_atom(view))}
-  end
-
   def handle_event("toggle_item_more", %{"id" => id}, socket) do
     id = String.to_integer(id)
     open = if socket.assigns.expanded_item_id == id, do: nil, else: id
@@ -1210,56 +1204,10 @@ defmodule CRCWeb.Waiter.OrderLive do
       </div>
 
       <%!-- ── Grid principal — cada columna scrollea por separado ─────────────── --%>
-      <div class="flex-1 min-h-0 max-w-6xl w-full mx-auto px-3 sm:px-4 pb-3 sm:pb-4 flex flex-col gap-3">
-        <%!-- Teléfono / tablet vertical: una sola vista a la vez --%>
-        <div
-          role="tablist"
-          class="lg:hidden shrink-0 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-base-200"
-        >
-          <button
-            role="tab"
-            aria-selected={@mobile_view == :menu}
-            class={[
-              "btn min-h-12 h-12 rounded-xl border-0 shadow-none",
-              if(@mobile_view == :menu,
-                do: "btn-primary",
-                else: "btn-ghost text-base-content/80"
-              )
-            ]}
-            phx-click="set_mobile_view"
-            phx-value-view="menu"
-          >
-            <.icon name="hero-squares-2x2" class="size-5" /> Menú
-          </button>
-          <button
-            role="tab"
-            aria-selected={@mobile_view == :comanda}
-            class={[
-              "btn min-h-12 h-12 rounded-xl border-0 shadow-none",
-              if(@mobile_view == :comanda,
-                do: "btn-primary",
-                else: "btn-ghost text-base-content/80"
-              )
-            ]}
-            phx-click="set_mobile_view"
-            phx-value-view="comanda"
-          >
-            <.icon name="hero-clipboard-document-list" class="size-5" /> Comanda
-            <span class={[
-              "badge badge-sm font-bold",
-              if(@mobile_view == :comanda, do: "badge-neutral", else: "badge-primary")
-            ]}>
-              {dish_count(@order)}
-            </span>
-          </button>
-        </div>
-
-        <div class="grid grid-cols-1 grid-rows-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
+      <div class="flex-1 min-h-0 max-w-6xl w-full mx-auto px-3 sm:px-4 pb-4">
+        <div class="grid grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1 gap-4 h-full min-h-0">
           <%!-- ── PANEL IZQUIERDO: Buscador de menú ───────────────────────────── --%>
-          <div
-            data-panel="menu"
-            class={["h-full min-h-0", @mobile_view != :menu && "hidden lg:block"]}
-          >
+          <div class="h-full min-h-0">
             <div class="bg-base-100 rounded-2xl border border-base-300 shadow-sm overflow-hidden flex flex-col h-full min-h-0">
               <%!-- Tabs: Menú / Paquetes (estático) --%>
               <div class="shrink-0 px-4 pt-3 pb-0 border-b border-base-300">
@@ -1303,7 +1251,8 @@ defmodule CRCWeb.Waiter.OrderLive do
                       name="query"
                       value={@menu_search}
                       placeholder="Buscar platillo o bebida…"
-                      class="input input-sm input-bordered w-full pl-9 pr-8"
+                      class="input input-bordered h-11 w-full pl-9 pr-8 placeholder:text-base-content/65"
+                      aria-label="Buscar platillo o bebida"
                       phx-debounce="200"
                       autocomplete="off"
                       disabled={locked?(@order)}
@@ -1507,10 +1456,7 @@ defmodule CRCWeb.Waiter.OrderLive do
           </div>
 
           <%!-- ── PANEL DERECHO: Comanda ──────────────────────────────────── --%>
-          <div
-            data-panel="comanda"
-            class={["h-full min-h-0", @mobile_view != :comanda && "hidden lg:block"]}
-          >
+          <div class="h-full min-h-0">
             <div class="bg-base-100 rounded-2xl border border-base-300 shadow-sm overflow-hidden flex flex-col h-full min-h-0">
               <%!-- Encabezado de comanda (estático) --%>
               <div class="shrink-0 px-4 py-3 border-b border-base-300 flex items-center justify-between gap-2">
@@ -1520,15 +1466,15 @@ defmodule CRCWeb.Waiter.OrderLive do
                   <% s_count = Enum.count(@order.order_items, &(&1.status == "sent")) %>
                   <% r_count = Enum.count(@order.order_items, &(&1.status == "ready")) %>
                   <%= if p_count > 0 do %>
-                    <span class="badge badge-xs badge-warning badge-grow">
+                    <span class="badge badge-sm badge-warning badge-grow">
                       {p_count} pendiente{if p_count > 1, do: "s"}
                     </span>
                   <% end %>
                   <%= if s_count > 0 do %>
-                    <span class="badge badge-xs badge-info badge-grow">{s_count} en cocina</span>
+                    <span class="badge badge-sm badge-info badge-grow">{s_count} en cocina</span>
                   <% end %>
                   <%= if r_count > 0 do %>
-                    <span class="badge badge-xs badge-success badge-grow motion-safe:animate-pulse">
+                    <span class="badge badge-sm badge-success badge-grow motion-safe:animate-pulse">
                       {r_count} ✓ listo{if r_count > 1, do: "s"}
                     </span>
                   <% end %>
@@ -1852,8 +1798,8 @@ defmodule CRCWeb.Waiter.OrderLive do
                                         if(
                                           @selected_menu_item &&
                                             @selected_menu_item.id == item.menu_item_id,
-                                          do: "btn-accent",
-                                          else: "btn-outline btn-accent"
+                                          do: "btn-neutral",
+                                          else: "btn-outline"
                                         )
                                       ]}
                                       phx-click="select_menu_item_extras"
@@ -1870,7 +1816,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                         @discounting_item_id == item.id or
                                           item.discount_percentage > 0,
                                         do: "btn-success",
-                                        else: "btn-outline btn-success"
+                                        else: "btn-outline"
                                       )
                                     ]}
                                     phx-click="toggle_item_discount"
@@ -1896,7 +1842,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                             "btn h-11 min-h-11 px-4",
                                             if(item.discount_percentage == pct,
                                               do: "btn-success",
-                                              else: "btn-outline btn-success"
+                                              else: "btn-outline"
                                             )
                                           ]}
                                           phx-click="set_item_discount"
@@ -1924,7 +1870,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                         aria-label="Otro porcentaje de descuento"
                                       />
                                       <span class="text-sm">%</span>
-                                      <button type="submit" class="btn btn-success h-11 min-h-11 px-4">
+                                      <button type="submit" class="btn btn-primary h-11 min-h-11 px-4">
                                         Aplicar
                                       </button>
                                       <%= if item.discount_percentage > 0 do %>
@@ -1954,7 +1900,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                         phx-value-order_item_id={item.id}
                                         phx-value-product_id={mii.product_id}
                                         class={[
-                                          "badge badge-sm cursor-pointer select-none transition-all",
+                                          "badge h-10 min-h-10 px-3 text-sm cursor-pointer select-none transition-all",
                                           if(excl?,
                                             do: "badge-error line-through",
                                             else: "badge-ghost hover:badge-warning"
@@ -1989,7 +1935,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                           phx-value-variant_id={variant.id}
                                           phx-value-product_id={mii.product_id}
                                           class={[
-                                            "badge badge-sm cursor-pointer select-none transition-all",
+                                            "badge h-10 min-h-10 px-3 text-sm cursor-pointer select-none transition-all",
                                             if(selected?,
                                               do: "badge-primary",
                                               else: "badge-ghost hover:badge-primary"
@@ -2015,7 +1961,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                       <button
                                         type="button"
                                         class={[
-                                          "badge badge-xs cursor-pointer select-none transition-all",
+                                          "badge h-10 min-h-10 px-3 text-sm cursor-pointer select-none transition-all",
                                           if(item.for_person == person,
                                             do: "badge-primary",
                                             else: "badge-ghost hover:badge-primary"
@@ -2031,7 +1977,7 @@ defmodule CRCWeb.Waiter.OrderLive do
                                     <%= if item.for_person && item.for_person != "" do %>
                                       <button
                                         type="button"
-                                        class="badge badge-xs badge-ghost cursor-pointer hover:badge-error select-none"
+                                        class="badge badge-ghost h-10 min-h-10 px-3 cursor-pointer hover:badge-error select-none"
                                         phx-click="set_item_for_person"
                                         phx-value-item_id={item.id}
                                         phx-value-for_person=""
@@ -2048,8 +1994,9 @@ defmodule CRCWeb.Waiter.OrderLive do
                                         type="text"
                                         name="for_person"
                                         maxlength="50"
-                                        class="input input-xs flex-1 border-base-300 text-xs placeholder-base-content/30"
+                                        class="input input-bordered h-11 flex-1 text-sm placeholder:text-base-content/65"
                                         placeholder="¿Para quién?"
+                                        aria-label="Para quién es este platillo"
                                         value={item.for_person || ""}
                                         phx-debounce="600"
                                       />
@@ -2065,8 +2012,9 @@ defmodule CRCWeb.Waiter.OrderLive do
                                     <input
                                       type="text"
                                       name="note"
-                                      class="input input-xs flex-1 border-base-300 text-xs placeholder-base-content/30"
+                                      class="input input-bordered h-11 flex-1 text-sm placeholder:text-base-content/65"
                                       placeholder="Nota para cocina…"
+                                      aria-label="Nota para cocina"
                                       value={item.notes || ""}
                                       phx-debounce="600"
                                     />
@@ -2210,21 +2158,6 @@ defmodule CRCWeb.Waiter.OrderLive do
             </div>
           </div>
         </div>
-
-        <%!-- Teléfono, vista Menú: total a la vista y acceso directo a la comanda --%>
-        <%= if @mobile_view == :menu and dish_count(@order) > 0 do %>
-          <button
-            class="lg:hidden shrink-0 btn btn-primary min-h-12 h-12 w-full justify-between rounded-2xl"
-            phx-click="set_mobile_view"
-            phx-value-view="comanda"
-          >
-            <span class="flex items-center gap-2">
-              <.icon name="hero-clipboard-document-list" class="size-5" />
-              Ver comanda · {dish_count(@order)}
-            </span>
-            <span class="font-bold">${format_price(Orders.calculate_order_total(@order))}</span>
-          </button>
-        <% end %>
       </div>
     </div>
 
@@ -2416,6 +2349,12 @@ defmodule CRCWeb.Waiter.OrderLive do
               <% end %>
               <p class="text-4xl font-bold text-primary">${format_price(total)}</p>
               <p class="text-xs text-base-content/70">Total a cobrar</p>
+              <% line_off = line_discounts_total(@order) %>
+              <%= if Decimal.gt?(line_off, Decimal.new(0)) do %>
+                <p class="text-xs text-success font-semibold">
+                  Incluye ${format_price(line_off)} de descuento en platillos
+                </p>
+              <% end %>
             </div>
 
             <%!-- División de cuenta --%>
@@ -2538,12 +2477,20 @@ defmodule CRCWeb.Waiter.OrderLive do
             <button
               class={[
                 "btn w-full btn-lg",
-                if(can_confirm?, do: "btn-success", else: "btn-disabled opacity-40")
+                if(can_confirm?,
+                  do: "btn-success",
+                  else: "btn-outline border-base-content/30 text-base-content/70 cursor-not-allowed"
+                )
               ]}
               phx-click="confirm_close_order"
               disabled={!can_confirm?}
             >
-              <.icon name="hero-check-circle" class="size-6" /> Confirmar cobro
+              <.icon name="hero-check-circle" class="size-6" />
+              {cond do
+                can_confirm? -> "Confirmar cobro"
+                @payment_method == nil -> "Elige el método de pago"
+                true -> "Captura el monto recibido"
+              end}
             </button>
           </div>
         </div>
@@ -2681,12 +2628,21 @@ defmodule CRCWeb.Waiter.OrderLive do
     end)
   end
 
-  # Dishes still counting on the bill (extras and variants hang off a dish, so they don't count).
-  defp dish_count(%{order_items: items}) do
+  # Total taken off by per-line discounts, so the payment step can say so.
+  defp line_discounts_total(%{order_items: items}) do
     items
-    |> Enum.filter(&(&1.menu_item_id && &1.status not in ["cancelled", "cancelled_waste"]))
-    |> Enum.map(& &1.quantity)
-    |> Enum.sum()
+    |> Enum.filter(
+      &(&1.menu_item_id && &1.menu_item && &1.discount_percentage > 0 &&
+          &1.status not in ["cancelled", "cancelled_waste"])
+    )
+    |> Enum.reduce(Decimal.new(0), fn item, acc ->
+      full = Decimal.mult(item.unit_price || item.menu_item.price, Decimal.new(item.quantity))
+
+      paid =
+        Decimal.mult(CRC.Orders.OrderItem.effective_unit_price(item), Decimal.new(item.quantity))
+
+      Decimal.add(acc, Decimal.sub(full, paid))
+    end)
   end
 
   defp item_label(%{product_id: pid, product: product}) when not is_nil(pid), do: product.name

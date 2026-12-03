@@ -1,5 +1,10 @@
 import Config
 
+# WhatsApp Cloud API (CRC.WhatsApp) — all environments, from env vars.
+config :crc, :whatsapp,
+  access_token: System.get_env("WHATSAPP_ACCESS_TOKEN"),
+  phone_number_id: System.get_env("WHATSAPP_PHONE_NUMBER_ID")
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

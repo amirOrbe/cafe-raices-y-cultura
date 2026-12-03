@@ -61,6 +61,18 @@ defmodule CRC.Accounts do
     end)
   end
 
+  @doc """
+  Finds a user by email ignoring case and surrounding spaces (people type `Ana@Gmail.com`
+  on a phone keyboard). Backed by a unique index on `lower(email)`, so at most one row matches.
+  """
+  @spec get_user_by_email(term()) :: User.t() | nil
+  def get_user_by_email(email) when is_binary(email) do
+    normalized = email |> String.trim() |> String.downcase()
+    Repo.one(from u in User, where: fragment("lower(?)", u.email) == ^normalized)
+  end
+
+  def get_user_by_email(_), do: nil
+
   @doc "Gets a user by id. Returns `nil` if not found."
   @spec get_user(integer()) :: User.t() | nil
   def get_user(id), do: Repo.get(User, id)
@@ -219,9 +231,105 @@ defmodule CRC.Accounts do
   """
   @spec confirm_user_email(User.t()) :: {:ok, User.t()} | {:error, Ecto.Changeset.t()}
   def confirm_user_email(%User{} = user) do
-    user
-    |> User.confirm_changeset()
-    |> Repo.update()
+    with {:ok, confirmed} <- user |> User.confirm_changeset() |> Repo.update() do
+      # A customer account becomes "theirs" in the CRM only once the email is proven.
+      if confirmed.role == "cliente", do: CRC.CRM.customer_for_user(confirmed)
+      {:ok, confirmed}
+    end
+  end
+
+  @doc """
+  Self-service sign-up for customers. Returns `{:ok, :sent}` or `{:error, changeset}`.
+
+  The answer never reveals whether an email already has an account: for a taken email
+  the owner gets a "you already have an account" message instead of a second confirmation,
+  and the caller sees the same success.
+  """
+  @spec register_customer(map()) :: {:ok, :sent} | {:error, Ecto.Changeset.t()}
+  def register_customer(attrs) do
+    case %User{} |> User.registration_changeset(attrs) |> Repo.insert() do
+      {:ok, user} ->
+        send_if_under_limit(user.email, fn ->
+          deliver_customer_email(
+            user,
+            &CRC.CustomerEmail.confirm_account/2,
+            build_confirmation_url(user)
+          )
+        end)
+
+        {:ok, :sent}
+
+      {:error, %Ecto.Changeset{errors: errors} = changeset} ->
+        if Keyword.has_key?(errors, :email) and email_taken_only?(changeset) do
+          notify_existing_account(changeset)
+          {:ok, :sent}
+        else
+          {:error, changeset}
+        end
+    end
+  end
+
+  defp email_taken_only?(%Ecto.Changeset{errors: errors}),
+    do:
+      Enum.all?(errors, fn {field, {_msg, meta}} ->
+        field == :email and meta[:constraint] == :unique
+      end)
+
+  defp notify_existing_account(changeset) do
+    email = Ecto.Changeset.get_field(changeset, :email)
+
+    case get_user_by_email(email) do
+      %User{is_active: true, role: "cliente"} = user ->
+        send_if_under_limit(user.email, fn ->
+          deliver_customer_email(
+            user,
+            &CRC.CustomerEmail.already_registered/2,
+            "#{CRCWeb.Endpoint.url()}/iniciar-sesion"
+          )
+        end)
+
+      _ ->
+        :ok
+    end
+  end
+
+  @doc "Re-sends the confirmation link to an unconfirmed customer. Callers must rate-limit."
+  @spec resend_confirmation(User.t()) :: :ok | {:error, :already_confirmed}
+  def resend_confirmation(%User{confirmed_at: %DateTime{}}), do: {:error, :already_confirmed}
+
+  def resend_confirmation(%User{} = user) do
+    Task.Supervisor.start_child(CRC.TaskSupervisor, fn ->
+      deliver_customer_email(
+        user,
+        &CRC.CustomerEmail.confirm_account/2,
+        build_confirmation_url(user)
+      )
+    end)
+
+    :ok
+  end
+
+  # At most 3 sign-up emails per address per hour, so the public form cannot be used to
+  # flood someone's inbox. Over the limit nothing is sent and the caller sees no difference.
+  defp send_if_under_limit(email, fun) do
+    key = {:signup_email, email |> String.trim() |> String.downcase()}
+
+    if CRC.RateLimiter.hit(key, 3, :timer.hours(1)) == :ok do
+      Task.Supervisor.start_child(CRC.TaskSupervisor, fun)
+    end
+
+    :ok
+  end
+
+  defp deliver_customer_email(user, builder, url) do
+    case user |> builder.(url) |> Mailer.deliver() do
+      {:ok, _} ->
+        :ok
+
+      {:error, reason} ->
+        require Logger
+        Logger.error("Customer email to #{user.email} failed: #{inspect(reason)}")
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -278,7 +386,7 @@ defmodule CRC.Accounts do
   """
   @spec request_password_reset(String.t()) :: :ok
   def request_password_reset(email) do
-    case Repo.get_by(User, email: email) do
+    case get_user_by_email(email) do
       %User{is_active: true} = user ->
         Task.Supervisor.start_child(CRC.TaskSupervisor, fn ->
           deliver_password_reset_email(user)
@@ -328,7 +436,7 @@ defmodule CRC.Accounts do
   @spec authenticate_user(String.t(), String.t()) ::
           {:ok, User.t()} | {:error, :invalid_credentials | :inactive_user}
   def authenticate_user(email, password) do
-    user = Repo.get_by(User, email: email)
+    user = get_user_by_email(email)
     do_authenticate(user, password)
   end
 

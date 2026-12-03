@@ -55,6 +55,12 @@ defmodule CRCWeb.Components.SiteComponents do
                 Menú
               </a>
               <a
+                href={vera_path(@current_user)}
+                class="text-sm font-medium text-base-content/70 hover:text-primary transition-colors whitespace-nowrap"
+              >
+                La Vera Film House
+              </a>
+              <a
                 href={~p"/colaboraciones"}
                 class={"btn btn-sm whitespace-nowrap #{if @current_page == :colaboraciones, do: "btn-neutral", else: "btn-primary"}"}
               >
@@ -114,7 +120,7 @@ defmodule CRCWeb.Components.SiteComponents do
                       <li class="px-3 py-2 border-b border-base-200 mb-1 pointer-events-none">
                         <p class="text-sm font-semibold text-base-content">{@current_user.name}</p>
                         <p class="text-xs text-base-content/70">
-                          {if @current_user.role == "admin", do: "Administrador", else: "Empleado"}
+                          {role_name(@current_user.role)}
                           {if @current_user.stations != [],
                             do: " · #{Enum.join(@current_user.stations, " · ")}",
                             else: ""}
@@ -123,51 +129,55 @@ defmodule CRCWeb.Components.SiteComponents do
                       <%!-- Common staff links --%>
                       <li>
                         <a
-                          href="/mi-perfil"
+                          href={profile_path(@current_user)}
                           class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
                         >
                           <.icon name="hero-user-circle" class="size-4 text-base-content/70" />
-                          Mi Perfil
+                          {profile_label(@current_user)}
                         </a>
                       </li>
-                      <li>
-                        <a
-                          href="/bitacora"
-                          class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
-                        >
-                          <.icon
-                            name="hero-clipboard-document-check"
-                            class="size-4 text-base-content/70"
-                          /> Bitácora de Turno
-                        </a>
-                      </li>
-                      <li>
-                        <a
-                          href="/produccion"
-                          class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
-                        >
-                          <.icon name="hero-beaker" class="size-4 text-base-content/70" /> Producción
-                        </a>
-                      </li>
-                      <li>
-                        <a
-                          href="/faltantes"
-                          class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold bg-warning/10 text-warning hover:bg-warning/20"
-                        >
-                          <.icon name="hero-shopping-cart" class="size-4" /> Faltantes
-                        </a>
-                      </li>
-                      <%!-- Calendario para empleados (no admin) --%>
-                      <%= if @current_user.role != "admin" do %>
+                      <%!-- Staff only (admin, empleado): customers and the lab owner get their own area --%>
+                      <%= if @current_user.role in ~w(admin empleado) do %>
                         <li>
                           <a
-                            href="/calendario"
+                            href="/bitacora"
                             class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
                           >
-                            <.icon name="hero-table-cells" class="size-4 text-base-content/70" />
-                            Calendario
+                            <.icon
+                              name="hero-clipboard-document-check"
+                              class="size-4 text-base-content/70"
+                            /> Bitácora de Turno
                           </a>
                         </li>
+                        <li>
+                          <a
+                            href="/produccion"
+                            class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
+                          >
+                            <.icon name="hero-beaker" class="size-4 text-base-content/70" />
+                            Producción
+                          </a>
+                        </li>
+                        <li>
+                          <a
+                            href="/faltantes"
+                            class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold bg-warning/10 text-warning hover:bg-warning/20"
+                          >
+                            <.icon name="hero-shopping-cart" class="size-4" /> Faltantes
+                          </a>
+                        </li>
+                        <%!-- Calendario para empleados (no admin) --%>
+                        <%= if @current_user.role != "admin" do %>
+                          <li>
+                            <a
+                              href="/calendario"
+                              class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-base-200"
+                            >
+                              <.icon name="hero-table-cells" class="size-4 text-base-content/70" />
+                              Calendario
+                            </a>
+                          </li>
+                        <% end %>
                       <% end %>
                       <%!-- Admin links --%>
                       <%= if @current_user.role == "admin" do %>
@@ -381,6 +391,13 @@ defmodule CRCWeb.Components.SiteComponents do
               Menú
             </a>
             <a
+              href={vera_path(@current_user)}
+              phx-click="close_nav"
+              class="flex items-center gap-3 py-2.5 px-2 text-base font-medium text-base-content/80 hover:text-primary rounded-lg hover:bg-base-200 transition-colors"
+            >
+              La Vera Film House
+            </a>
+            <a
               href={~p"/colaboraciones"}
               phx-click="close_nav"
               class="flex items-center gap-3 py-2.5 px-2 text-base font-medium text-base-content/80 hover:text-primary rounded-lg hover:bg-base-200 transition-colors"
@@ -405,7 +422,7 @@ defmodule CRCWeb.Components.SiteComponents do
                 <div class="min-w-0">
                   <p class="text-sm font-semibold text-base-content truncate">{@current_user.name}</p>
                   <p class="text-xs text-base-content/70">
-                    {if @current_user.role == "admin", do: "Administrador", else: "Empleado"}
+                    {role_name(@current_user.role)}
                     {if @current_user.stations != [],
                       do: " · #{Enum.join(@current_user.stations, " · ")}",
                       else: ""}
@@ -416,44 +433,48 @@ defmodule CRCWeb.Components.SiteComponents do
               <%!-- Staff links --%>
               <div class="space-y-1 pb-1">
                 <a
-                  href="/mi-perfil"
+                  href={profile_path(@current_user)}
                   phx-click="close_nav"
                   class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
                 >
-                  <.icon name="hero-user-circle" class="size-5 text-primary" /> Mi Perfil
+                  <.icon name="hero-user-circle" class="size-5 text-primary" /> {profile_label(
+                    @current_user
+                  )}
                 </a>
-                <a
-                  href="/bitacora"
-                  phx-click="close_nav"
-                  class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
-                >
-                  <.icon name="hero-clipboard-document-check" class="size-5 text-primary" />
-                  Bitácora de Turno
-                </a>
-                <a
-                  href="/produccion"
-                  phx-click="close_nav"
-                  class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
-                >
-                  <.icon name="hero-beaker" class="size-5 text-primary" /> Producción
-                </a>
-                <a
-                  href="/faltantes"
-                  phx-click="close_nav"
-                  class="flex items-center gap-3 py-2.5 px-2 text-sm font-semibold text-warning bg-warning/10 rounded-lg hover:bg-warning/20 transition-colors"
-                >
-                  <.icon name="hero-shopping-cart" class="size-5" /> Faltantes
-                </a>
-                <%!-- Calendario para empleados (no admin) --%>
-                <%= if @current_user.role != "admin" do %>
+                <%= if @current_user.role in ~w(admin empleado) do %>
                   <a
-                    href="/calendario"
+                    href="/bitacora"
                     phx-click="close_nav"
                     class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
                   >
-                    <.icon name="hero-table-cells" class="size-5 text-primary" />
-                    Calendario de actividades
+                    <.icon name="hero-clipboard-document-check" class="size-5 text-primary" />
+                    Bitácora de Turno
                   </a>
+                  <a
+                    href="/produccion"
+                    phx-click="close_nav"
+                    class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
+                  >
+                    <.icon name="hero-beaker" class="size-5 text-primary" /> Producción
+                  </a>
+                  <a
+                    href="/faltantes"
+                    phx-click="close_nav"
+                    class="flex items-center gap-3 py-2.5 px-2 text-sm font-semibold text-warning bg-warning/10 rounded-lg hover:bg-warning/20 transition-colors"
+                  >
+                    <.icon name="hero-shopping-cart" class="size-5" /> Faltantes
+                  </a>
+                  <%!-- Calendario para empleados (no admin) --%>
+                  <%= if @current_user.role != "admin" do %>
+                    <a
+                      href="/calendario"
+                      phx-click="close_nav"
+                      class="flex items-center gap-3 py-2.5 px-2 text-sm font-medium text-base-content rounded-lg hover:bg-base-200 transition-colors"
+                    >
+                      <.icon name="hero-table-cells" class="size-5 text-primary" />
+                      Calendario de actividades
+                    </a>
+                  <% end %>
                 <% end %>
                 <%= if @current_user.role == "admin" do %>
                   <a
@@ -615,7 +636,7 @@ defmodule CRCWeb.Components.SiteComponents do
               href="/iniciar-sesion"
               class="text-xs text-neutral-content/75 hover:text-neutral-content transition-colors"
             >
-              Acceso personal
+              Iniciar sesión o crear cuenta
             </a>
           </div>
         </div>
@@ -774,6 +795,23 @@ defmodule CRCWeb.Components.SiteComponents do
   # ---------------------------------------------------------------------------
   # Private helpers
   # ---------------------------------------------------------------------------
+
+  # "La Vera Film House" is a public menu entry; where it leads depends on who is looking.
+  defp vera_path(nil), do: "/registro"
+  defp vera_path(%{role: "cliente"}), do: "/mi-cuenta"
+  defp vera_path(user), do: if(CRC.Lab.can_access?(user), do: "/laboratorio", else: "/")
+
+  # Customers have their own area; everyone else uses the staff profile page.
+  defp profile_path(%{role: "cliente"}), do: "/mi-cuenta"
+  defp profile_path(_), do: "/mi-perfil"
+
+  defp profile_label(%{role: "cliente"}), do: "Mi cuenta"
+  defp profile_label(_), do: "Mi Perfil"
+
+  defp role_name("admin"), do: "Administrador"
+  defp role_name("lab"), do: "Administrador de laboratorio"
+  defp role_name("cliente"), do: "Cliente"
+  defp role_name(_), do: "Empleado"
 
   defp format_price(%Decimal{} = price) do
     price |> Decimal.round(0) |> Decimal.to_string()

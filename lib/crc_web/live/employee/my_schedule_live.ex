@@ -22,7 +22,7 @@ defmodule CRCWeb.Employee.MyScheduleLive do
     user = socket.assigns.current_user
 
     # Clients have no schedule — redirect away
-    if user.role == "cliente" do
+    if user.role in ["cliente", "lab"] do
       {:ok, push_navigate(socket, to: "/")}
     else
       if connected?(socket), do: Phoenix.PubSub.subscribe(CRC.PubSub, "schedule:assignments")

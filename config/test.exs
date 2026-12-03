@@ -26,6 +26,16 @@ config :crc, CRCWeb.Endpoint,
 # In test we don't send emails
 config :crc, CRC.Mailer, adapter: Swoosh.Adapters.Test
 
+# Lab status emails: off by default in tests; Notifier tests opt in per process.
+config :crc, :lab_notifications, :off
+
+config :crc, :start_gallery_janitor, false
+
+# La Vera photo storage in tests: files under the system tmp dir.
+config :crc, :lab_storage,
+  adapter: CRC.Lab.Storage.Local,
+  root: Path.join(System.tmp_dir!(), "crc_lab_storage_test")
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

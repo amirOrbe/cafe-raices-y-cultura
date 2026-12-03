@@ -12,6 +12,7 @@ defmodule CRC.CRM do
   import Ecto.Query, warn: false
 
   alias CRC.Accounts
+  alias CRC.Accounts.User
   alias CRC.CRM.{Customer, CustomerVisit, LoyaltyRedemption, LoyaltyReward}
   alias CRC.Orders
   alias CRC.Orders.{Order, OrderItem}
@@ -117,6 +118,59 @@ defmodule CRC.CRM do
     |> Customer.changeset(attrs)
     |> Repo.insert()
     |> broadcast_customer_change()
+  end
+
+  @doc """
+  The CRM customer behind a self-registered account, linking or creating it on first use.
+
+  Only for accounts whose email is **confirmed**: linking by email before confirmation
+  would let anyone claim another person's history by registering with their address.
+  An unlinked customer with the same email (e.g. registered at the counter) is adopted;
+  otherwise one is created from the account's data.
+  """
+  def customer_for_user(%User{confirmed_at: nil}), do: {:error, :unconfirmed}
+
+  def customer_for_user(%User{} = user) do
+    case Repo.get_by(Customer, user_id: user.id) do
+      %Customer{} = customer -> {:ok, customer}
+      nil -> link_or_create_customer(user)
+    end
+  end
+
+  defp link_or_create_customer(%User{} = user) do
+    email = String.downcase(String.trim(user.email))
+
+    candidate =
+      Repo.one(
+        from c in Customer,
+          where:
+            is_nil(c.user_id) and c.active == true and fragment("lower(?)", c.email) == ^email,
+          order_by: [asc: c.id],
+          limit: 1
+      )
+
+    result =
+      case candidate do
+        %Customer{} = customer ->
+          customer |> Ecto.Changeset.change(user_id: user.id) |> Repo.update()
+
+        nil ->
+          %Customer{user_id: user.id}
+          |> Customer.changeset(%{name: user.name, phone: user.phone, email: user.email})
+          |> Ecto.Changeset.unique_constraint(:user_id)
+          |> Repo.insert()
+      end
+
+    case result do
+      {:ok, customer} ->
+        {:ok, customer}
+
+      {:error, %Ecto.Changeset{errors: [user_id: _]}} ->
+        {:ok, Repo.get_by!(Customer, user_id: user.id)}
+
+      {:error, changeset} ->
+        {:error, changeset}
+    end
   end
 
   @doc "Actualiza los datos de un cliente."
@@ -572,6 +626,47 @@ defmodule CRC.CRM do
         top_items: Orders.customer_top_items(customer_id, 3),
         visits_until_next_reward: visits_until_next_reward(count, list_active_visit_tiers())
       }
+    end
+  end
+
+  @doc """
+  What the customer may see about their stamps: visit count, progress toward the nearest
+  next reward (`%{required, remaining, filled, name, benefit}` or `nil`) and their rewards
+  (available and redeemed). Nothing about staff.
+  """
+  def loyalty_for_customer(customer_id) do
+    count = visit_count(customer_id)
+
+    %{
+      visit_count: count,
+      next: next_tier_progress(count, list_active_visit_tiers()),
+      rewards:
+        customer_id
+        |> list_redemptions_for_customer()
+        |> Enum.filter(&(&1.status in ~w(earned redeemed)))
+        |> Enum.take(10)
+    }
+  end
+
+  defp next_tier_progress(_count, []), do: nil
+
+  defp next_tier_progress(count, tiers) do
+    tiers
+    |> Enum.map(fn tier -> {remaining_for_tier(count, tier), tier} end)
+    |> Enum.reject(fn {remaining, _} -> is_nil(remaining) end)
+    |> Enum.min_by(fn {remaining, _} -> remaining end, fn -> nil end)
+    |> case do
+      nil ->
+        nil
+
+      {remaining, tier} ->
+        %{
+          required: tier.visits_required,
+          remaining: remaining,
+          filled: tier.visits_required - remaining,
+          name: tier.name,
+          benefit: tier.benefit
+        }
     end
   end
 

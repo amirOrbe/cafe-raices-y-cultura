@@ -15,6 +15,8 @@ defmodule CRC.CRM.Customer do
     field :active, :boolean, default: true
 
     belongs_to :created_by, User, foreign_key: :created_by_id
+    # Self-registered account (set only after that account's email is confirmed).
+    belongs_to :user, User
     has_many :visits, CustomerVisit
     has_many :redemptions, LoyaltyRedemption
     has_many :orders, Order

@@ -48,15 +48,18 @@ mix ecto.gen.migration name
 | `CRC.ShiftNotes` | `lib/crc/shift_notes/` | Shift log (bitácora) |
 | `CRC.Reports` | `lib/crc/reports.ex` | CSV report builders (finanzas, desperdicio, ventas) |
 | `CRC.Settings` | `lib/crc/settings.ex`, `lib/crc/settings/` | Café hours, discounts |
+| `CRC.Lab` | `lib/crc/lab.ex`, `lib/crc/lab/` | La Vera Film House (film lab, separate money from café): bags `LV-XXXX`, status chain, emails, photo galleries (`Galleries`, S3/Tigris or local `Storage`), customer pickup requests (`Requests`) |
 
 ## Routes by audience (`lib/crc_web/router.ex`)
 | Scope | Auth | Examples |
 |---|---|---|
-| Public | none | `/`, `/menu`, `/colaboraciones`, `/cuenta/:token` (customer bill), password reset |
+| Public | none | `/`, `/menu`, `/colaboraciones`, `/cuenta/:token` (customer bill), password reset, `/registro` (customer sign-up, throttled; PRG to `/registro/enviado`), `/rollo/:token` (film tracking + photos; `noindex`, no-referrer) |
+| Customer | active `role: "cliente"` | `/mi-cuenta` (confirm email, pickup requests, own bags). Linked to a CRM customer only after the email is confirmed |
+| Lab | active `lab`/`empleado`/`admin` | `/laboratorio/*` (board, new bag, `solicitudes` + `servicios` for lab managers `lab`/`admin`) |
 | Staff / employee | any logged-in user | `/mesa` (waiter), `/cocina`, `/barra`, `/bitacora`, `/produccion`, `/faltantes`, `/mi-horario`, `/mi-perfil` |
 | Admin | `role: "admin"` | `/admin/*` (~28 LiveViews, `admin` layout) + `/admin/reportes/*.csv` |
 
-Note: staff routes only check that a session exists — they don't check role or `is_active`.
+Note: staff routes (`/mesa`, `/cocina`, `/barra`, `/bitacora`, `/produccion`, `/faltantes`, `/mi-horario`, `/calendario`) are an **allowlist**: only *active* `admin`/`empleado` pass (`UserAuth.require_staff` plug + `:require_staff` on_mount). `/mi-perfil` also admits `lab`. Customers (`cliente`) and the lab owner (`lab`) are redirected to their own area; deactivated users are refused at every layer. New roles are locked out by default — never write a role *denylist* here. Covered by `test/crc_web/staff_access_test.exs`.
 
 ## Order lifecycle (`CRC.Orders`)
 1. Order opened (`dine_in` / takeout / group). Items: menu items, packages (one `order_item` per dish, shared `package_id`), product extras, variants (`variant_id` + `for_menu_item_id`), ingredient exclusions.

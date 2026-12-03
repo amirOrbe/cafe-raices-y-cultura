@@ -284,4 +284,30 @@ defmodule CRCWeb.Admin.UsersLiveTest do
       assert html =~ "Sala"
     end
   end
+
+  describe "lab owner role" do
+    test "the new-user form offers «Administrador de laboratorio»", %{conn: conn} do
+      {conn, _admin} = admin_session(conn)
+      {:ok, view, _html} = live(conn, ~p"/admin/usuarios")
+
+      html = view |> element("#btn-new-user") |> render_click()
+
+      assert html =~ ~s(value="lab")
+      assert html =~ "Administrador de laboratorio"
+    end
+
+    # Not submitted through the LiveView on purpose: the welcome email the app sends is
+    # reported by Swoosh's test adapter to the calling LiveView, which would crash it.
+    test "an admin can create the lab owner with role lab and no stations" do
+      admin = insert_user(%{name: "Admin Users", role: "admin"})
+
+      assert {:ok, %User{role: "lab", stations: []}} =
+               Accounts.create_user(admin, %{
+                 name: "Miguel Vera",
+                 email: "miguel@laverafilmhouse.test",
+                 role: "lab",
+                 password: "contraseña123"
+               })
+    end
+  end
 end

@@ -552,10 +552,65 @@ const ShiftCellInput = {
 // LiveSocket setup
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// LiveView external uploader for La Vera photo galleries: the browser PUTs each file
+// straight to the (presigned) bucket URL — the files never pass through the app server.
+// Photos also get a ~640px JPEG thumbnail made here, uploaded first to its own URL.
+// ---------------------------------------------------------------------------
+
+const putWithProgress = (url, body, onProgress) =>
+  new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open("PUT", url)
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`HTTP ${xhr.status}`)))
+    xhr.onerror = () => reject(new Error("network"))
+    xhr.ontimeout = () => reject(new Error("timeout"))
+    xhr.send(body)
+  })
+
+const makeThumbnail = async (file, width = 640) => {
+  try {
+    const bitmap = await createImageBitmap(file, {resizeWidth: width, resizeQuality: "medium"})
+    const canvas = document.createElement("canvas")
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext("2d").drawImage(bitmap, 0, 0)
+    bitmap.close && bitmap.close()
+    return await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.8))
+  } catch (_e) {
+    return null // the gallery falls back to the full image
+  }
+}
+
+const uploadEntry = async (entry) => {
+  const {file, meta} = entry
+  try {
+    if (meta.thumb_url) {
+      const thumb = await makeThumbnail(file)
+      if (thumb) await putWithProgress(meta.thumb_url, thumb, () => {}).catch(() => {})
+    }
+    // Hold at 99% until the main object is stored: 100 tells the server it is done.
+    await putWithProgress(meta.url, file, (f) => entry.progress(Math.min(99, Math.round(f * 100))))
+    entry.progress(100)
+  } catch (_e) {
+    entry.error()
+  }
+}
+
+const Uploaders = {
+  S3: (entries) => {
+    const queue = [...entries]
+    const worker = async () => { while (queue.length) await uploadEntry(queue.shift()) }
+    Array.from({length: Math.min(3, queue.length)}, worker)
+  },
+}
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
+  uploaders: Uploaders,
   hooks: {
     ...colocatedHooks,
     AutoDismissFlash,

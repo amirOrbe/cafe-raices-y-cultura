@@ -292,6 +292,7 @@ defmodule CRCWeb.Admin.CumpleanosLive do
 
   defp role_label("admin"), do: "Administrador"
   defp role_label("empleado"), do: "Empleado"
+  defp role_label("lab"), do: "Administrador de laboratorio"
   defp role_label(r), do: r
 
   defp role_badge(assigns) do

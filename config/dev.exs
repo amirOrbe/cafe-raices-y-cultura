@@ -88,6 +88,9 @@ config :phoenix_live_view,
 # Overridden to Swoosh.ApiClient.Req in dev.secret.exs when using Resend.
 config :swoosh, :api_client, false
 
+# La Vera photo storage in development: plain files on disk (see CRC.Lab.Storage.Local).
+config :crc, :lab_storage, adapter: CRC.Lab.Storage.Local, root: "tmp/lab_storage"
+
 # Import local secrets (API keys, etc.) — never committed to git.
 # Create config/dev.secret.exs from the .example file and fill in your keys.
 if File.exists?(Path.join(__DIR__, "dev.secret.exs")) do

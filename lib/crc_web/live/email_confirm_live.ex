@@ -17,11 +17,20 @@ defmodule CRCWeb.EmailConfirmLive do
 
   @impl true
   def mount(%{"token" => token}, _session, socket) do
+    # A LiveView mounts twice (static render, then the socket). Confirming in both would make
+    # the second run report "already confirmed" over the real success, so only the connected
+    # mount does the work; the static render shows a neutral "confirming" state.
     result =
-      case Phoenix.Token.verify(CRCWeb.Endpoint, "email_confirm", token, max_age: @token_max_age) do
-        {:ok, user_id} -> confirm_user(user_id)
-        {:error, :expired} -> {:error, :expired}
-        {:error, _} -> {:error, :invalid}
+      if connected?(socket) do
+        case Phoenix.Token.verify(CRCWeb.Endpoint, "email_confirm", token,
+               max_age: @token_max_age
+             ) do
+          {:ok, user_id} -> confirm_user(user_id)
+          {:error, :expired} -> {:error, :expired}
+          {:error, _} -> {:error, :invalid}
+        end
+      else
+        :pending
       end
 
     socket =
@@ -45,6 +54,9 @@ defmodule CRCWeb.EmailConfirmLive do
     <div class="min-h-screen bg-base-200 flex items-center justify-center px-4">
       <div class="bg-base-100 rounded-2xl shadow-sm border border-base-300 p-10 max-w-md w-full text-center">
         <%= case @result do %>
+          <% :pending -> %>
+            <h1 class="text-xl font-bold text-base-content mb-2">Confirmando tu correo…</h1>
+            <p class="text-base-content/70 text-sm">Un momento, por favor.</p>
           <% {:ok, user} -> %>
             <div class="w-16 h-16 rounded-full bg-success/15 flex items-center justify-center mx-auto mb-6">
               <.icon name="hero-check-circle" class="size-10 text-success" />
@@ -79,7 +91,8 @@ defmodule CRCWeb.EmailConfirmLive do
             </h1>
             <p class="text-base-content/70 text-sm">
               El enlace de confirmación venció (tiene validez de 7 días).
-              Pide a un administrador que reenvíe el correo de bienvenida.
+              Si tienes cuenta de cliente, inicia sesión y pide que te lo reenviemos desde ahí;
+              si eres del equipo, pide a un administrador que reenvíe el correo de bienvenida.
             </p>
           <% {:error, _} -> %>
             <div class="w-16 h-16 rounded-full bg-error/15 flex items-center justify-center mx-auto mb-6">

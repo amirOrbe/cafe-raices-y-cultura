@@ -135,6 +135,113 @@ defmodule CRCWeb.Layouts do
   end
 
   @doc """
+  Layout of the La Vera Film House section. Deliberately not the admin layout:
+  the lab owner must never see the admin card grid. Phone-first top bar with
+  the section links in a scrollable row.
+  """
+  attr :flash, :map, required: true
+  attr :inner_content, :any, default: nil
+
+  def lab(assigns) do
+    ~H"""
+    <div class="min-h-screen bg-base-200 flex flex-col print:bg-white">
+      <header class="sticky top-0 z-20 bg-primary text-primary-content shadow-md print:hidden">
+        <div class="px-4 sm:px-6 h-14 flex items-center justify-between">
+          <.link navigate="/laboratorio" class="flex items-center gap-2 font-bold tracking-tight">
+            <.icon name="hero-film" class="size-5 shrink-0" />
+            <span class="text-sm sm:text-base">La Vera Film House</span>
+          </.link>
+          <div class="flex items-center gap-1 sm:gap-2">
+            <form action="/cerrar-sesion" method="post">
+              <input type="hidden" name="_method" value="delete" />
+              <input type="hidden" name="_csrf_token" value={Phoenix.Controller.get_csrf_token()} />
+              <button
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+                type="submit"
+                class="size-11 grid place-items-center rounded-lg hover:bg-primary-content/15 transition-colors"
+              >
+                <.icon name="hero-arrow-right-on-rectangle" class="size-5" />
+              </button>
+            </form>
+          </div>
+        </div>
+        <nav class="px-4 sm:px-6 pb-2 flex gap-2 overflow-x-auto" aria-label="Laboratorio">
+          <.lab_nav_link
+            path="/laboratorio"
+            label="Tablero"
+            icon="hero-queue-list"
+            current={assigns[:current_path]}
+          />
+          <.lab_nav_link
+            path="/laboratorio/nuevo"
+            label="Nuevo rollo"
+            icon="hero-plus-circle"
+            current={assigns[:current_path]}
+          />
+          <.lab_nav_link
+            :if={@current_user && @current_user.role == "admin"}
+            path="/admin"
+            label="Panel admin"
+            icon="hero-squares-2x2"
+            current={assigns[:current_path]}
+          />
+          <.lab_nav_link
+            :if={CRC.Lab.lab_manager?(@current_user)}
+            path="/laboratorio/solicitudes"
+            label="Solicitudes"
+            icon="hero-inbox-arrow-down"
+            current={assigns[:current_path]}
+          />
+          <.lab_nav_link
+            :if={CRC.Lab.lab_manager?(@current_user)}
+            path="/laboratorio/servicios"
+            label="Servicios y precios"
+            icon="hero-currency-dollar"
+            current={assigns[:current_path]}
+          />
+          <.lab_nav_link
+            path="/"
+            label="Regresar a CRC"
+            icon="hero-arrow-left"
+            current={assigns[:current_path]}
+          />
+        </nav>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 print:p-0">
+        <.flash_group flash={@flash} />
+        {@inner_content}
+      </main>
+    </div>
+    """
+  end
+
+  attr :path, :string, required: true
+  attr :label, :string, required: true
+  attr :icon, :string, required: true
+  attr :current, :string, default: nil
+
+  defp lab_nav_link(assigns) do
+    ~H"""
+    <.link
+      navigate={@path}
+      aria-current={if @current == @path, do: "page"}
+      class={[
+        "shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-sm font-medium transition-colors",
+        if(@current == @path,
+          do: "bg-primary-content text-primary",
+          else: "text-primary-content/85 hover:bg-primary-content/15"
+        )
+      ]}
+    >
+      <.icon name={@icon} class="size-4" />
+      {@label}
+    </.link>
+    """
+  end
+
+  @doc """
   Shows the flash group with standard titles and content.
 
   ## Examples

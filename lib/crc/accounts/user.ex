@@ -6,6 +6,7 @@ defmodule CRC.Accounts.User do
   - `"admin"` — full access, can manage users and the system.
   - `"empleado"` — restaurant staff; must have at least one assigned station.
   - `"cliente"` — external customer (reservations, own orders).
+  - `"lab"` — La Vera Film House owner; only reaches `/laboratorio`.
 
   Stations (`stations`) — only apply to employees; an employee may belong to
   more than one station (e.g., a waiter who also covers the bar):
@@ -19,7 +20,7 @@ defmodule CRC.Accounts.User do
 
   @type t :: %__MODULE__{}
 
-  @roles ~w(admin empleado cliente)
+  @roles ~w(admin empleado cliente lab)
   @stations ~w(cocina barra sala)
   @min_password_length 8
 
@@ -65,6 +66,7 @@ defmodule CRC.Accounts.User do
     |> validate_password()
     |> validate_stations()
     |> unique_constraint(:email, message: "ya está en uso")
+    |> unique_constraint(:email, name: :users_lower_email_index, message: "ya está en uso")
     |> hash_password()
   end
 
@@ -113,6 +115,47 @@ defmodule CRC.Accounts.User do
       message: "debe tener al menos %{count} caracteres"
     )
     |> hash_password()
+  end
+
+  @doc """
+  Changeset for a customer signing up on their own. The role is forced to "cliente"
+  (never taken from the form), and the email is stored lowercase so lookups and the
+  unique index agree.
+  """
+  @spec registration_changeset(t(), map()) :: Ecto.Changeset.t()
+  def registration_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:name, :email, :phone, :password])
+    |> put_change(:role, "cliente")
+    |> put_change(:stations, [])
+    |> update_change(:name, &CRC.Utils.title_case/1)
+    |> update_change(:email, &(&1 |> String.trim() |> String.downcase()))
+    |> validate_required([:name, :email, :phone, :password], message: "no puede estar en blanco")
+    |> validate_length(:name,
+      min: 2,
+      max: 100,
+      message: "debe tener al menos %{count} caracteres"
+    )
+    |> validate_format(:email, ~r/^[^\s]+@[^\s]+\.[^\s]+$/, message: "tiene formato inválido")
+    |> validate_phone()
+    |> validate_length(:password,
+      min: @min_password_length,
+      message: "debe tener al menos %{count} caracteres"
+    )
+    |> validate_length(:password, max: 72, message: "no puede pasar de %{count} caracteres")
+    |> unique_constraint(:email, message: "ya está en uso")
+    |> unique_constraint(:email, name: :users_lower_email_index, message: "ya está en uso")
+    |> hash_password()
+  end
+
+  defp validate_phone(changeset) do
+    validate_change(changeset, :phone, fn :phone, phone ->
+      digits = String.replace(phone, ~r/\D/, "")
+
+      if String.length(digits) in 10..15,
+        do: [],
+        else: [phone: "debe tener entre 10 y 15 dígitos"]
+    end)
   end
 
   @doc "Changeset that marks a user's email as confirmed."

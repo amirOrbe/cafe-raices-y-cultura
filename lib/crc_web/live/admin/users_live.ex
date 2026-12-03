@@ -632,6 +632,7 @@ defmodule CRCWeb.Admin.UsersLive do
             options={[
               {"Administrador", "admin"},
               {"Empleado", "empleado"},
+              {"Administrador de laboratorio", "lab"},
               {"Cliente", "cliente"}
             ]}
             phx-change="role_changed"
@@ -732,6 +733,7 @@ defmodule CRCWeb.Admin.UsersLive do
       case assigns.role do
         "admin" -> {"Admin", :primary}
         "empleado" -> {"Empleado", :secondary}
+        "lab" -> {"Admin laboratorio", :accent}
         _ -> {"Cliente", :ghost}
       end
 

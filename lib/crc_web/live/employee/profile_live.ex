@@ -189,7 +189,11 @@ defmodule CRCWeb.Employee.ProfileLive do
             <h1 class="text-xl font-bold text-base-content">{@current_user.name}</h1>
             <p class="text-sm text-base-content/70">{@current_user.email}</p>
             <span class="badge badge-sm badge-ghost mt-1">
-              {if @current_user.role == "admin", do: "Administrador", else: "Empleado"}
+              {case @current_user.role do
+                "admin" -> "Administrador"
+                "lab" -> "Administrador de laboratorio"
+                _ -> "Empleado"
+              end}
             </span>
           </div>
         </div>
